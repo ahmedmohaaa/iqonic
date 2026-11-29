@@ -108,7 +108,7 @@ export default function InvoiceConsole({ projectId }) {
           </p>
         </div>
         <div className="ic-head-stat">
-          <span className="ic-head-stat-l">نسبة التحصيل</span>
+          <span className="ic-head-stat-l">Collection rate</span>
           <span className="ic-head-stat-v"><Money value={collectPct} decimals={1} /><i>%</i></span>
         </div>
       </header>
@@ -270,10 +270,10 @@ function DetailTabs({ invoice, canAct, onChanged }) {
     <div className="ic-tabs">
       <div className="ic-tab-bar">
         <button className={tab === 'payments' ? 'on' : ''} onClick={() => setTab('payments')}>
-          الدفعات <b>{payments.length}</b>
+          Payments <b>{payments.length}</b>
         </button>
         <button className={tab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
-          الملفات <b>{files.length}</b>
+          Files <b>{files.length}</b>
         </button>
       </div>
 
