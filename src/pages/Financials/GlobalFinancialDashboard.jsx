@@ -204,7 +204,7 @@ export default function GlobalFinancialDashboard() {
                   "{deleteTarget.title}"
                 </p>
                 <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--mut)' }}>
-                  Project: {deleteTarget.project_name || '—'} · Amount: <Money value={deleteTarget.total_amount} /> QAR
+                  Project: {deleteTarget.project_name || '—'} · Amount: <Money value={deleteTarget.total_amount} /> 
                 </p>
               </div>
               <p style={{ fontSize: '12px', color: 'var(--rose)', margin: '8px 0 0', fontWeight: 600 }}>
@@ -236,7 +236,7 @@ function Kpi({ tone, icon, label, value, pulse, plain }) {
       <span className="gfd-kpi-ic">{icon}</span>
       <div>
         <span className="gfd-kpi-l">{label}</span>
-        <span className="gfd-kpi-v">{plain ? <Money value={value} /> : <><Money value={value} /> <i>QAR</i></>}</span>
+        <span className="gfd-kpi-v">{plain ? <Money value={value} /> : <><Money value={value} /> <i></i></>}</span>
       </div>
     </div>
   );
@@ -258,7 +258,7 @@ function InvoiceRow({ inv, idx, open, onToggle, onChanged, canManageFinance, onD
           <span className="gfd-row-title">{inv.title}</span>
           <span className="gfd-row-ms">{inv.project_name || '—'} · {inv.project_no || ''} · {inv.milestone_type_display}</span>
         </div>
-        <div className="gfd-row-amt"><Money value={total} /> <i>QAR</i></div>
+        <div className="gfd-row-amt"><Money value={total} /> <i></i></div>
         <div className="gfd-row-prog">
           <div className="gfd-prog-bar"><span style={{ width: `${pct}%` }} /></div>
           <em>{Math.round(pct)}%</em>
