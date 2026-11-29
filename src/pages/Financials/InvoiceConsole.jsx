@@ -119,28 +119,28 @@ export default function InvoiceConsole({ projectId }) {
           <Receipt size={18} />
           <div>
             <span className="ic-kpi-l">Total Invoiced</span>
-            <span className="ic-kpi-v"><Money value={totalInvoiced} /> <i>QAR</i></span>
+            <span className="ic-kpi-v"><Money value={totalInvoiced} /> <i></i></span>
           </div>
         </div>
         <div className="ic-kpi t-emerald">
           <CheckCircle2 size={18} />
           <div>
             <span className="ic-kpi-l">Collected</span>
-            <span className="ic-kpi-v"><Money value={totalCollected} /> <i>QAR</i></span>
+            <span className="ic-kpi-v"><Money value={totalCollected} /> <i></i></span>
           </div>
         </div>
         <div className="ic-kpi t-amber">
           <Wallet size={18} />
           <div>
             <span className="ic-kpi-l">Outstanding</span>
-            <span className="ic-kpi-v"><Money value={totalOutstanding} /> <i>QAR</i></span>
+            <span className="ic-kpi-v"><Money value={totalOutstanding} /> <i></i></span>
           </div>
         </div>
         <div className={`ic-kpi t-rose ${overdueList.length ? 'pulse-card' : ''}`}>
           <AlertOctagon size={18} />
           <div>
             <span className="ic-kpi-l">Overdue</span>
-            <span className="ic-kpi-v"><Money value={overdueAmount} /> <i>QAR</i></span>
+            <span className="ic-kpi-v"><Money value={overdueAmount} /> <i></i></span>
             <span className="ic-kpi-foot">{overdueList.length} Invoices</span>
           </div>
         </div>
