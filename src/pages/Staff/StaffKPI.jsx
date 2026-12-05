@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Award, Filter, Users, Clock, CheckCircle2, Repeat } from 'lucide-react';
+import { Award, Filter, Users, Clock, CheckCircle2, Repeat, TrendingUp, CalendarDays } from 'lucide-react';
 import { getStaffKPIInsights } from '../../api/services/staff'; // نفس مسار الاستيراد عندك
 import EngineerDetailModal from './components/EngineerDetailModal';
 
@@ -12,6 +12,23 @@ const nameOf = (e) =>
   [e?.user?.first_name, e?.user?.last_name].filter(Boolean).join(' ') ||
   e?.username || '—';
 const ROLES = ['All', 'ENGINEER', 'SENIOR_ENG', 'DRAFTSMAN', 'PM'];
+
+// ═══════════════════════════════════════════════════════════
+//  ✅ NEW: قارئ موحّد للأيام + عدد التاسكات + KPI Factor
+//     - الأولوية للقيم القادمة من الباك-إند
+//     - fallback محلي: total_tasks ÷ total_days_worked
+//       (يعمل حتى قبل تطبيق تعديل serializers.py)
+// ═══════════════════════════════════════════════════════════
+const daysWorkedOf = (e) => Number(e?.total_days_worked ?? e?.user?.total_days_worked ?? 0);
+const totalTasksOf = (e) => Number(e?.total_tasks ?? e?.user?.total_tasks ?? 0);
+
+const kpiFactorOf = (e) => {
+  const fromApi = e?.kpi_factor ?? e?.user?.kpi_factor;
+  if (fromApi !== undefined && fromApi !== null) return Number(fromApi);
+  const days = daysWorkedOf(e);
+  if (days <= 0) return 0;
+  return Number((totalTasksOf(e) / days).toFixed(2));
+};
 
 /* ═══ ألوان ثابتة (Tailwind لا يدعم الأسماء الديناميكية) ═══ */
 const METRIC_COLORS = {
@@ -163,41 +180,87 @@ const StaffKPI = () => {
 };
 
 /* ═══ كارت المهندس ═══ */
-const EngineerCard = ({ engineer, onViewDetails }) => (
-  <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 flex flex-col gap-3 hover:shadow-md transition">
-    <div className="flex items-center justify-between">
-      <div>
-<p className="font-bold text-gray-900">{nameOf(engineer)}</p>
-        <p className="text-xs text-gray-700 font-semibold mt-0.5">
-          {roleOf(engineer).replace('_', ' ')} · {deptOf(engineer)}
+const EngineerCard = ({ engineer, onViewDetails }) => {
+  // ✅ NEW: الأيام (من أول مهمة حتى اليوم) + عدد التاسكات + KPI Factor
+  const daysWorked = daysWorkedOf(engineer);
+  const totalTasks = totalTasksOf(engineer);
+  const kpiFactor = kpiFactorOf(engineer);
+  const firstDate = engineer?.first_task_date || engineer?.user?.first_task_date || null;
+
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 flex flex-col gap-3 hover:shadow-md transition">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-bold text-gray-900 truncate">{nameOf(engineer)}</p>
+          <p className="text-xs text-gray-700 font-semibold mt-0.5">
+            {roleOf(engineer).replace('_', ' ')} · {deptOf(engineer)}
+          </p>
+        </div>
+
+        {/* ═══════════════════════════════════════════════════════
+            ✅ NEW: نسبة الإنجاز + تحتها KPI Factor بالمعادلة
+            ═══════════════════════════════════════════════════════ */}
+        <div className="flex flex-col items-end gap-1 flex-shrink-0">
+          <span className="px-2 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700">
+            {engineer.completion_rate ?? 0}%
+          </span>
+
+          <div className="text-right bg-purple-50 border border-purple-200 rounded-lg px-2 py-1">
+            <p className="text-[9px] font-bold text-purple-600 uppercase tracking-wide flex items-center justify-end gap-1">
+              <TrendingUp size={9} /> KPI Factor
+            </p>
+            <p className="text-sm font-bold text-purple-800 leading-tight">
+              {kpiFactor}
+            </p>
+            <p className="text-[9px] text-purple-600 font-mono leading-tight">
+              {totalTasks} ÷ {daysWorked}d
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 text-center text-xs">
+        <div className="bg-gray-50 rounded p-2">
+          <p className="text-gray-500 font-semibold">Active</p>
+          <p className="font-bold text-gray-900">{engineer.active_tasks_count ?? 0}</p>
+        </div>
+        <div className="bg-gray-50 rounded p-2">
+          <p className="text-gray-500 font-semibold">Done</p>
+          <p className="font-bold text-green-700">{engineer.completed_tasks ?? 0}</p>
+        </div>
+        <div className="bg-gray-50 rounded p-2">
+          <p className="text-gray-500 font-semibold">On Hold</p>
+          <p className="font-bold text-red-600">{engineer.on_hold_tasks ?? 0}</p>
+        </div>
+      </div>
+
+      {/* ═══════════════════════════════════════════════════════
+          ✅ NEW: Days Worked — من أول يوم بدأ فيه أول مهمة حتى اليوم
+          ═══════════════════════════════════════════════════════ */}
+      <div className="bg-blue-50 border border-blue-100 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold text-blue-600 uppercase tracking-wide flex items-center gap-1">
+            <CalendarDays size={10} /> Days Worked
+          </p>
+          <p className="text-[9px] text-blue-500 truncate">
+            {firstDate ? `Since ${firstDate} → today` : 'No task started yet'}
+          </p>
+        </div>
+        <p className="text-lg font-bold text-blue-800 flex-shrink-0">
+          {daysWorked}
+          <span className="text-[10px] font-semibold ml-0.5">days</span>
         </p>
       </div>
-      <span className="px-2 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700">
-        {engineer.completion_rate ?? 0}%
-      </span>
+
+      <button
+        onClick={onViewDetails}
+        className="mt-auto w-full bg-blue-800 hover:bg-blue-900 text-white text-sm font-semibold py-2 rounded-lg transition"
+      >
+        View Details
+      </button>
     </div>
-    <div className="grid grid-cols-3 gap-2 text-center text-xs">
-      <div className="bg-gray-50 rounded p-2">
-        <p className="text-gray-500 font-semibold">Active</p>
-        <p className="font-bold text-gray-900">{engineer.active_tasks_count ?? 0}</p>
-      </div>
-      <div className="bg-gray-50 rounded p-2">
-        <p className="text-gray-500 font-semibold">Done</p>
-        <p className="font-bold text-green-700">{engineer.completed_tasks ?? 0}</p>
-      </div>
-      <div className="bg-gray-50 rounded p-2">
-        <p className="text-gray-500 font-semibold">On Hold</p>
-        <p className="font-bold text-red-600">{engineer.on_hold_tasks ?? 0}</p>
-      </div>
-    </div>
-    <button
-      onClick={onViewDetails}
-      className="mt-auto w-full bg-blue-800 hover:bg-blue-900 text-white text-sm font-semibold py-2 rounded-lg transition"
-    >
-      View Details
-    </button>
-  </div>
-);
+  );
+};
 
 /* ═══ كارت المؤشر (ألوان ثابتة تعمل فعلًا) ═══ */
 const MetricCard = ({ icon, title, value, color }) => {
