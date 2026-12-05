@@ -24,8 +24,65 @@ const MILESTONES = [
   ['DC1', 'DC1 Payment'],
   ['DC2', 'DC2 Payment'],
   ['TENDERING', 'Tendering Payment'],
+  // ✅ NEW: الخيار الخامس — يتطلب إضافته في Invoice.MilestoneType + migration
+  ['OTHERS', 'Others'],
 ];
 const todayISO = () => new Date().toISOString().slice(0, 10);
+
+// ═══════════════════════════════════════════════════════════
+//  ✅ NEW: أدوات التاريخ المحلية (بدون انحراف المنطقة الزمنية)
+//     تُستخدم في التعديل السريع لـ Due Date
+// ═══════════════════════════════════════════════════════════
+const fmtLocalISO = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** يضيف عدد أيام (يقبل السالب) لتاريخ ISO أو لليوم إن كان فارغاً */
+const shiftISO = (iso, days) => {
+  const base = iso ? new Date(`${iso}T00:00:00`) : new Date();
+  if (Number.isNaN(base.getTime())) return null;
+  base.setDate(base.getDate() + Number(days));
+  return fmtLocalISO(base);
+};
+
+/** هل التاريخ في الماضي؟ (لتلوين التحذير) */
+const isPastISO = (iso) => {
+  if (!iso) return false;
+  return iso < todayISO();
+};
+
+// ═══════════════════════════════════════════════════════════
+//  ✅ NEW: جلب كل مشاريع التصميم (كل الصفحات + فلترة القسم)
+//     - يتجاوز حد الـ 100 عبر التنقل بين الصفحات
+//     - يستبعد مشاريع الإشراف (SUPERVISION) نهائياً
+//     - يشمل DESIGN + BOTH (المشتركة فيها جزء تصميم)
+//       ↳ لو أردت DESIGN فقط: احذف || p.scope === 'BOTH'
+// ═══════════════════════════════════════════════════════════
+const fetchAllDesignProjects = async () => {
+  let all = [];
+  let page = 1;
+  let hasNext = true;
+
+  while (hasNext && page <= 30) {          // حماية من حلقة لا نهائية
+    const res = await apiClient.get('projects/', {
+      params: { page_size: 100, page },     // 100 = الحد الأقصى المسموح بالباك-إند
+    });
+    const data = res?.data;
+
+    // حالة غير مُصفّحة (array مباشر)
+    if (Array.isArray(data)) {
+      all = all.concat(data);
+      break;
+    }
+
+    const results = data?.results || [];
+    all = all.concat(results);
+    hasNext = Boolean(data?.next);
+    page += 1;
+  }
+
+  // ✅ فلترة القسم: تصميم فقط (بدون أي مشروع إشراف)
+  return all.filter((p) => p.scope === 'DESIGN' || p.scope === 'BOTH');
+};
 
 function useCountUp(target, dec = 0) {
   const [v, setV] = useState(0);
@@ -67,16 +124,26 @@ export default function GlobalFinancialDashboard() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [d, inv, pr] = await Promise.all([
+      const [d, inv] = await Promise.all([
         getFinancialDashboard(),
         getInvoices({ status: filter || undefined }),
-        apiClient.get('projects/', { params: { page_size: 200 } }),
       ]);
       setDash(d.data);
       setInvoices(inv.data.results || inv.data || []);
-      setProjects(pr.data.results || pr.data || []);
     } catch { setInvoices([]); }
-    finally { setLoading(false); }
+
+    // ═══════════════════════════════════════════════════════════
+    //  ✅ NEW: جلب مستقل لكل مشاريع التصميم
+    //     فشل جلب المشاريع لا يمسح الفواتير (كان يحدث سابقاً)
+    // ═══════════════════════════════════════════════════════════
+    try {
+      const designProjects = await fetchAllDesignProjects();
+      setProjects(designProjects);
+    } catch (err) {
+      console.error('Failed to load design projects', err);
+    }
+
+    setLoading(false);
   }, [filter]);
 
   const visible = useMemo(() => {
@@ -128,7 +195,8 @@ export default function GlobalFinancialDashboard() {
   };
 
   return (
-    <div ref={wrap} className="gfd" dir="rtl">
+    /* ✅ LTR: المحاذاة الإنجليزية — كل الخصائص المنطقية تنقلب تلقائياً */
+    <div ref={wrap} className="gfd" dir="ltr" lang="en">
       <style>{CSS}</style>
       <div className="gfd-ambient" aria-hidden />
 
@@ -145,13 +213,13 @@ export default function GlobalFinancialDashboard() {
         )}
       </header>
 
-      <section className="gfd-kpis rv">
+ {/*     <section className="gfd-kpis rv">
         <Kpi tone="sky" icon={<Receipt size={18} />} label="Total Invoiced" value={totals.total_contract_values_invoiced} />
         <Kpi tone="emerald" icon={<CheckCircle2 size={18} />} label="Collected" value={totals.total_collected} />
         <Kpi tone="amber" icon={<Wallet size={18} />} label="Outstanding" value={totals.total_outstanding} />
         <Kpi tone="rose" icon={<AlertOctagon size={18} />} label="Overdue Invoices" value={overdueCount} pulse={overdueCount > 0} plain />
       </section>
-
+ */}
       <section className="gfd-toolbar rv">
         <div className="gfd-search">
           <Search size={15} />
@@ -271,7 +339,13 @@ function InvoiceRow({ inv, idx, open, onToggle, onChanged, canManageFinance, onD
       <div className={`gfd-detail ${open ? 'open' : ''}`}>
         <div className="gfd-detail-grid">
           <Cell icon={<Calendar size={13} />} l="Issue Date" v={inv.issue_date || '—'} />
-          <Cell icon={<Calendar size={13} />} l="Due Date" v={inv.due_date || '—'} danger={overdue > 0} />
+          {/* ✅ UPDATED: Due Date اختياري — يعرض Not set بدل الشرطة */}
+          <Cell
+            icon={<Calendar size={13} />}
+            l="Due Date"
+            v={inv.due_date || 'Not set'}
+            danger={overdue > 0}
+          />
           <Cell icon={<CheckCircle2 size={13} />} l="Collected" v={<Money value={paid} />} good />
           <Cell icon={<Wallet size={13} />} l="Remaining" v={<Money value={inv.outstanding_amount} />} warn />
         </div>
@@ -295,7 +369,121 @@ function Cell({ icon, l, v, good, warn, danger }) {
   );
 }
 
-/* ── أفعال الصف: دفعة + PDF + حالة + إلغاء + حذف ─────────────── */
+/* ═══════════════════════════════════════════════════════════════
+   ✅ NEW: DueDateEditor — تعديل تاريخ الاستحقاق بسرعة وقوة
+   - اختصارات فورية: +7 / +15 / +30 / Today / Clear
+   - حقل تاريخ للحفظ المباشر (auto-save onChange)
+   - تمديد ذكي: لو الفاتورة OVERDUE والتاريخ الجديد مستقبلي
+     → ترجع تلقائياً إلى PARTIALLY_PAID أو ISSUED
+   ═══════════════════════════════════════════════════════════════ */
+function DueDateEditor({ inv, onChanged, canManageFinance }) {
+  const [due, setDue] = useState(inv.due_date || '');
+  const [busy, setBusy] = useState(false);
+  const [savedFlash, setSavedFlash] = useState(false);
+
+  // مزامنة الحالة عند إعادة تحميل الفواتير من السيرفر
+  useEffect(() => { setDue(inv.due_date || ''); }, [inv.due_date, inv.id]);
+
+  const paidAmount = Number(inv.collected_amount || 0);
+  const past = isPastISO(due);
+
+  /** الحفظ الفعلي — يرسل null عند المسح (اختياري تماماً) */
+  const save = async (nextISO) => {
+    const value = nextISO || null;
+    setBusy(true);
+    try {
+      const payload = { due_date: value };
+
+      // ✅ تمديد ذكي: فاتورة متأخرة + تاريخ جديد مستقبلي → تصحيح الحالة
+      if (value && inv.status === 'OVERDUE' && value >= todayISO()) {
+        payload.status = paidAmount > 0 ? 'PARTIALLY_PAID' : 'ISSUED';
+      }
+
+      await apiClient.patch(`invoices/${inv.id}/update/`, payload);
+      setDue(value || '');
+      setSavedFlash(true);
+      setTimeout(() => setSavedFlash(false), 1400);
+      onChanged();
+    } catch (err) {
+      const detail =
+        err.response?.data?.due_date?.[0] ||
+        err.response?.data?.detail ||
+        'Unable to update the due date.';
+      alert(detail);
+      setDue(inv.due_date || '');   // إرجاع القيمة القديمة عند الفشل
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** اختصار: إزاحة بعدد أيام من التاريخ الحالي (أو من اليوم إن كان فارغاً) */
+  const quickShift = (days) => save(shiftISO(due, days));
+
+  if (!canManageFinance) {
+    return (
+      <div className="gfd-act-block">
+        <div className="gfd-act-h"><Calendar size={14} /> Due Date</div>
+        <span
+          className={`gfd-badge t-${past ? 'rose' : due ? 'sky' : 'slate'}`}
+          style={{ alignSelf: 'flex-start' }}
+        >
+          {due || 'Not set'}
+        </span>
+        <p className="gfd-muted">Optional — set by finance.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="gfd-act-block">
+      <div className="gfd-act-h">
+        <Calendar size={14} /> Due Date
+        <span className="gfd-optional-tag">Optional</span>
+        {savedFlash && <span className="gfd-saved-flash"><CheckCircle2 size={11} /> Saved</span>}
+      </div>
+
+      {/* الحقل + مسح فوري */}
+      <div className="gfd-due-row">
+        <input
+          className={`gfd-due-in ${past ? 'is-past' : ''}`}
+          type="date"
+          value={due}
+          disabled={busy}
+          onChange={(e) => save(e.target.value)}
+        />
+        <button
+          type="button"
+          className="gfd-due-clear"
+          title="Clear due date"
+          disabled={busy || !due}
+          onClick={() => save('')}
+        >
+          <X size={13} />
+        </button>
+      </div>
+
+      {/* اختصارات سريعة */}
+      <div className="gfd-due-quick">
+        <button type="button" className="gfd-chip" disabled={busy} onClick={() => quickShift(7)}>+7d</button>
+        <button type="button" className="gfd-chip" disabled={busy} onClick={() => quickShift(15)}>+15d</button>
+        <button type="button" className="gfd-chip" disabled={busy} onClick={() => quickShift(30)}>+30d</button>
+        <button type="button" className="gfd-chip" disabled={busy} onClick={() => save(todayISO())}>Today</button>
+        <button type="button" className="gfd-chip rose" disabled={busy} onClick={() => quickShift(-7)}>−7d</button>
+      </div>
+
+      {/* حالة/تلميح */}
+      {!due ? (
+        <p className="gfd-muted">No due date — invoice never becomes overdue.</p>
+      ) : past ? (
+        <p className="gfd-due-warn"><AlertOctagon size={11} /> Past due date</p>
+      ) : (
+        <p className="gfd-muted">Auto-saved on change.</p>
+      )}
+    </div>
+  );
+}
+
+/* ── أفعال الصف: دفعة + PDF + حالة + Due Date + إلغاء + حذف ──── */
 function RowActions({ inv, onChanged, canManageFinance, onDeleteRequest }) {
   const [payOpen, setPayOpen] = useState(false);
   const [amt, setAmt] = useState('');
@@ -374,6 +562,9 @@ function RowActions({ inv, onChanged, canManageFinance, onDeleteRequest }) {
         )}
       </div>
 
+      {/* ✅ NEW: Due Date — تعديل سريع وقوي (اختياري دائماً) */}
+      <DueDateEditor inv={inv} onChanged={onChanged} canManageFinance={canManageFinance} />
+
       {/* Status + Cancel + Delete */}
       <div className="gfd-act-block">
         <div className="gfd-act-h"><Clock size={14} /> Status</div>
@@ -418,12 +609,42 @@ function CreateInvoiceModal({ projects, onClose, onDone }) {
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
-  const filtered = projects.filter((p) => (p.name || '').toLowerCase().includes(q.toLowerCase()) || (p.project_no || '').toLowerCase().includes(q.toLowerCase())).slice(0, 8);
+
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ FIX: عرض كل مشاريع التصميم (بدون slice(0,8))
+  //     + فلترة قسم احتياطية + بحث بالاسم/الرقم/رقم الطلب
+  // ═══════════════════════════════════════════════════════════
+  const designProjects = useMemo(
+    () => (projects || []).filter((p) => p.scope === 'DESIGN' || p.scope === 'BOTH'),
+    [projects]
+  );
+
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return designProjects;      // ✅ لا حد أقصى — كل المشاريع
+    return designProjects.filter((p) =>
+      (p.name || '').toLowerCase().includes(term) ||
+      (p.project_no || '').toLowerCase().includes(term) ||
+      (p.application_no || '').toLowerCase().includes(term)
+    );
+  }, [designProjects, q]);
 
   const submit = async (e) => {
     e.preventDefault(); setBusy(true);
     try {
-      await apiClient.post('invoices/create/', { ...f, project: Number(f.project), total_amount: Number(f.total_amount) });
+      // ═══════════════════════════════════════════════════════
+      //  ✅ FIX: Due Date اختياري حقيقية
+      //     لا نُرسل حقول تاريخ فارغة (كانت تسبب 400 من الباك-إند)
+      // ═══════════════════════════════════════════════════════
+      const payload = {
+        ...f,
+        project: Number(f.project),
+        total_amount: Number(f.total_amount),
+      };
+      if (!payload.issue_date) delete payload.issue_date;
+      if (!payload.due_date) delete payload.due_date;   // ✅ اختياري — يُحذف لو فارغ
+
+      await apiClient.post('invoices/create/', payload);
       onDone();
     } catch (err) { alert(err.response?.data?.detail || 'Unable to create the invoice.'); }
     finally { setBusy(false); }
@@ -444,6 +665,10 @@ function CreateInvoiceModal({ projects, onClose, onDone }) {
             ))}
             {filtered.length === 0 && <span className="gfd-muted">No results.</span>}
           </div>
+          {/* ✅ NEW: عدّاد يوضح أن كل مشاريع التصميم معروضة */}
+          <p className="gfd-muted" style={{ marginTop: '-6px' }}>
+            Design projects: <b>{filtered.length}</b> / {designProjects.length}
+          </p>
 
           <div className="gfd-two">
             <label className="gfd-lbl">Milestone
@@ -460,8 +685,28 @@ function CreateInvoiceModal({ projects, onClose, onDone }) {
           </label>
           <div className="gfd-two">
             <label className="gfd-lbl">Issue Date<input className="gfd-in" type="date" value={f.issue_date} onChange={set('issue_date')} /></label>
-            <label className="gfd-lbl">Due Date<input className="gfd-in" type="date" value={f.due_date} onChange={set('due_date')} /></label>
+            {/* ✅ UPDATED: Due Date اختياري صريح + زر مسح */}
+            <label className="gfd-lbl">
+              <span className="gfd-lbl-row">
+                Due Date <span className="gfd-optional-tag">Optional</span>
+                {f.due_date && (
+                  <button
+                    type="button"
+                    className="gfd-lbl-clear"
+                    onClick={() => setF((p) => ({ ...p, due_date: '' }))}
+                    title="Clear due date"
+                  >
+                    <X size={11} /> Clear
+                  </button>
+                )}
+              </span>
+              <input className="gfd-in" type="date" value={f.due_date} onChange={set('due_date')} />
+            </label>
           </div>
+          {/* ✅ NEW: تلميح واضح أن Due Date اختياري */}
+          <p className="gfd-muted" style={{ marginTop: '-6px' }}>
+            Leave Due Date empty if not agreed yet — you can set or change it later from the invoice row.
+          </p>
         </div>
         <div className="gfd-modal-f">
           <button type="button" className="gfd-ghost" onClick={onClose}>Cancel</button>
@@ -487,19 +732,23 @@ const CSS = `
   
   --slate:#5d6b7a;
   position:relative; min-height:100vh; color:var(--paper); padding:30px clamp(16px,4vw,44px) 70px;
-  font-family:'IBM Plex Sans Arabic','Space Grotesk',sans-serif;
+  /* ✅ LTR: الخط اللاتيني أولاً + محاذاة يسار صريحة */
+  font-family:'Space Grotesk','IBM Plex Sans Arabic',sans-serif;
+  direction:ltr; text-align:left;
   background:linear-gradient(180deg,#ffff0,#fff); }
 .gfd-ambient{ position:absolute; inset:0; pointer-events:none;
+  /* ✅ LTR: مواضع التدرجات معكوسة لتوافق الاتجاه الإنجليزي */
   background:
-    radial-gradient(56% 44% at 92% -6%, rgba(230,171,76,.10), transparent 60%),
-    radial-gradient(50% 42% at -4% 104%, rgba(92,198,239,.08), transparent 60%),
+    radial-gradient(56% 44% at 8% -6%, rgba(230,171,76,.10), transparent 60%),
+    radial-gradient(50% 42% at 104% 104%, rgba(92,198,239,.08), transparent 60%),
     linear-gradient(rgba(92,198,239,.04) 1px,transparent 1px),
     linear-gradient(90deg,rgba(92,198,239,.04) 1px,transparent 1px);
   background-size:auto,auto,44px 44px,44px 44px;
   -webkit-mask-image:radial-gradient(125% 100% at 50% 0%,#000,transparent 88%);
           mask-image:radial-gradient(125% 100% at 50% 0%,#000,transparent 88%); }
 .gfd > *{ position:relative; }
-.v-num{ font-family:'Fraunces','Space Grotesk'; font-variant-numeric:tabular-nums; font-weight:700; }
+/* ✅ LTR: الأرقام دائماً LTR حتى داخل نص عربي */
+.v-num{ font-family:'Fraunces','Space Grotesk'; font-variant-numeric:tabular-nums; font-weight:700; direction:ltr; unicode-bidi:isolate; }
 .rv{ opacity:0; transform:translateY(16px); transition:opacity .6s ease, transform .6s cubic-bezier(.2,.7,.2,1); transition-delay:calc(var(--i,0) * 40ms); }
 .rv.in{ opacity:1; transform:none; }
 
@@ -547,9 +796,10 @@ const CSS = `
 .gfd-row.t-sky .gfd-row-bar{ background:var(--sky); } .gfd-row.t-emerald .gfd-row-bar{ background:var(--emerald); }
 .gfd-row.t-amber .gfd-row-bar{ background:var(--amber); } .gfd-row.t-rose .gfd-row-bar{ background:var(--rose); }
 .gfd-row-id{ flex:1; min-width:0; }
-.gfd-row-title{ display:block; font-weight:600; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.gfd-row-ms{ font-size:11px; color:var(--mut); }
-.gfd-row-amt{ font-family:'Fraunces','Space Grotesk'; font-size:18px; font-weight:700; }
+/* ✅ LTR: unicode-bidi:plaintext يمنع انقلاب الفواصل عند خلط عربي/إنجليزي */
+.gfd-row-title{ display:block; font-weight:600; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; unicode-bidi:plaintext; }
+.gfd-row-ms{ font-size:11px; color:var(--mut); unicode-bidi:plaintext; }
+.gfd-row-amt{ font-family:'Fraunces','Space Grotesk'; font-size:18px; font-weight:700; white-space:nowrap; direction:ltr; }
 .gfd-row-amt i{ font-style:normal; font-size:.45em; color:var(--mut); margin-inline-start:3px; }
 .gfd-row-prog{ width:120px; display:flex; align-items:center; gap:8px; }
 .gfd-prog-bar{ flex:1; height:6px; background:rgba(255,255,255,.08); border-radius:99px; overflow:hidden; }
@@ -567,17 +817,19 @@ const CSS = `
 .gfd-chev{ color:var(--mut); transition:transform .3s; flex:none; } .gfd-chev.rot{ transform:rotate(180deg); }
 
 .gfd-detail{ max-height:0; overflow:hidden; transition:max-height .45s ease; border-top:0 solid var(--line); }
-.gfd-detail.open{ max-height:900px; border-top:1px solid var(--line); }
+.gfd-detail.open{ max-height:1200px; border-top:1px solid var(--line); }
 .gfd-detail-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:10px; padding:14px 18px; background:rgba(255,255,255,.02); }
 @media(max-width:680px){ .gfd-detail-grid{ grid-template-columns:1fr 1fr; } }
 .gfd-cell{ display:flex; align-items:center; gap:6px; font-size:12px; color:var(--mut); }
 .gfd-cell-l{ color:var(--mut); } .gfd-cell b{ color:var(--paper); font-family:'JetBrains Mono'; margin-inline-start:auto; }
 .gfd-cell b.good{ color:var(--emerald); } .gfd-cell b.warn{ color:var(--amber); } .gfd-cell b.danger{ color:var(--rose); }
 
-.gfd-acts{ display:grid; grid-template-columns:repeat(3,1fr); gap:14px; padding:16px 18px; }
+/* ✅ UPDATED: 4 أعمدة لاستيعاب بلوك Due Date الجديد */
+.gfd-acts{ display:grid; grid-template-columns:repeat(4,1fr); gap:14px; padding:16px 18px; }
+@media(max-width:1180px){ .gfd-acts{ grid-template-columns:repeat(2,1fr); } }
 @media(max-width:760px){ .gfd-acts{ grid-template-columns:1fr; } }
 .gfd-act-block{ background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:8px; }
-.gfd-act-h{ display:flex; align-items:center; gap:7px; font-size:12px; font-weight:600; color:#000; padding-bottom:8px; border-bottom:1px solid var(--line); }
+.gfd-act-h{ display:flex; align-items:center; gap:7px; font-size:12px; font-weight:600; color:#000; padding-bottom:8px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
 .gfd-muted{ font-size:12px; color:var(--mut); }
 .gfd-pay{ display:flex; align-items:center; gap:8px; font-size:12px; }
 .gfd-pay-dot{ width:7px; height:7px; border-radius:50%; background:var(--emerald); }
@@ -593,6 +845,48 @@ const CSS = `
 .gfd-payform button[type=button]{ background:var(--surf); color:var(--mut); }
 .gfd-status-sel{ background:var(--ink); border:1px solid var(--line); border-radius:8px; color:var(--paper); font-family:inherit; font-size:12px; padding:7px 9px; }
 
+/* ═══════════════════════════════════════════════════════════
+   ✅ NEW: أنماط محرّر Due Date السريع
+   ═══════════════════════════════════════════════════════════ */
+.gfd-optional-tag{ font-size:9px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
+  color:var(--mut); background:rgba(93,107,122,.12); border:1px solid var(--line);
+  padding:1px 6px; border-radius:99px; }
+.gfd-saved-flash{ display:inline-flex; align-items:center; gap:3px; margin-inline-start:auto;
+  font-size:9.5px; font-weight:700; color:var(--emerald); background:rgba(5,150,105,.12);
+  border:1px solid rgba(5,150,105,.3); padding:1px 6px; border-radius:99px;
+  animation:gfdflash .3s ease; }
+@keyframes gfdflash{ from{ opacity:0; transform:scale(.9); } to{ opacity:1; transform:none; } }
+
+.gfd-due-row{ display:flex; gap:6px; align-items:center; }
+.gfd-due-in{ flex:1; min-width:0; background:var(--ink); border:1px solid var(--line); border-radius:8px;
+  color:var(--paper); font-family:'JetBrains Mono'; font-size:12px; padding:7px 9px; outline:none;
+  transition:border-color .2s, box-shadow .2s; }
+.gfd-due-in:focus{ border-color:var(--sky); box-shadow:0 0 0 3px rgba(2,132,199,.12); }
+.gfd-due-in.is-past{ border-color:rgba(220,38,38,.5); background:rgba(220,38,38,.04); color:var(--rose); }
+.gfd-due-in:disabled{ opacity:.6; }
+.gfd-due-clear{ flex:none; width:30px; height:30px; display:grid; place-items:center; cursor:pointer;
+  background:var(--surf); border:1px solid var(--line); border-radius:8px; color:var(--mut); transition:.2s; }
+.gfd-due-clear:hover:not(:disabled){ color:var(--rose); border-color:rgba(220,38,38,.4); background:rgba(220,38,38,.06); }
+.gfd-due-clear:disabled{ opacity:.4; cursor:not-allowed; }
+
+.gfd-due-quick{ display:flex; flex-wrap:wrap; gap:5px; }
+.gfd-chip{ font-family:'JetBrains Mono'; font-size:10.5px; font-weight:700; color:var(--sky);
+  background:rgba(2,132,199,.08); border:1px solid rgba(2,132,199,.28); border-radius:7px;
+  padding:4px 8px; cursor:pointer; transition:.15s; }
+.gfd-chip:hover:not(:disabled){ background:rgba(2,132,199,.18); transform:translateY(-1px); }
+.gfd-chip.rose{ color:var(--rose); background:rgba(220,38,38,.07); border-color:rgba(220,38,38,.28); }
+.gfd-chip.rose:hover:not(:disabled){ background:rgba(220,38,38,.16); }
+.gfd-chip:disabled{ opacity:.45; cursor:not-allowed; transform:none; }
+.gfd-due-warn{ display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:var(--rose); margin:0; }
+
+/* ✅ NEW: صف عنوان الحقل في مودال الإنشاء (Optional + Clear) */
+.gfd-lbl-row{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.gfd-lbl-clear{ display:inline-flex; align-items:center; gap:3px; margin-inline-start:auto;
+  font-family:inherit; font-size:9.5px; font-weight:700; color:var(--rose);
+  background:rgba(220,38,38,.07); border:1px solid rgba(220,38,38,.25); border-radius:6px;
+  padding:2px 6px; cursor:pointer; transition:.15s; }
+.gfd-lbl-clear:hover{ background:rgba(220,38,38,.15); }
+
 .gfd-mask{ position:fixed; inset:0; z-index:60; display:grid; place-items:center; padding:18px; background:rgba(6,10,15,.76); backdrop-filter:blur(3px); }
 .gfd-modal{ width:min(520px,100%); background:linear-gradient(180deg,#16202c,#0e1822); border:1px solid var(--line); border-radius:18px; overflow:hidden; animation:gfdpop .25s cubic-bezier(.2,.8,.2,1); }
 .gfd-delete-modal{ background:linear-gradient(180deg,#ffffff,#f8fafc); color:var(--paper); }
@@ -607,7 +901,10 @@ const CSS = `
 .gfd-in{ background:var(--ink); border:1px solid var(--line); border-radius:9px; padding:10px 12px; color:var(--paper); font-family:inherit; font-size:13.5px; outline:none; transition:border-color .2s; }
 .gfd-in:focus{ border-color:var(--sky); }
 .gfd-two{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-.gfd-projlist{ display:flex; flex-direction:column; gap:5px; max-height:150px; overflow-y:auto; background:var(--ink); border:1px solid var(--line); border-radius:9px; padding:6px; }
+/* ✅ UPDATED: ارتفاع أكبر لعرض مشاريع أكثر (كان 150px) */
+.gfd-projlist{ display:flex; flex-direction:column; gap:5px; max-height:260px; overflow-y:auto; background:var(--ink); border:1px solid var(--line); border-radius:9px; padding:6px; }
+.gfd-projlist::-webkit-scrollbar{ width:7px; }
+.gfd-projlist::-webkit-scrollbar-thumb{ background:#cbd5e1; border-radius:9px; }
 .gfd-proj{ display:flex; gap:9px; align-items:center; text-align:start; background:none; border:1px solid transparent; border-radius:7px; padding:7px 9px; cursor:pointer; font-family:inherit; color:var(--mut); transition:.15s; }
 .gfd-proj:hover{ background:rgba(92,198,239,.08); color:var(--paper); }
 .gfd-proj.on{ background:rgba(92,198,239,.16); border-color:rgba(92,198,239,.4); color:var(--paper); }
@@ -618,5 +915,3 @@ const CSS = `
 .gfd-solid{ display:inline-flex; align-items:center; gap:7px; padding:9px 20px; border:none; border-radius:10px; background:linear-gradient(180deg,#f0bd5e,var(--amber)); color:#1a1206; font-weight:700; cursor:pointer; font-family:inherit; transition:filter .2s; }
 .gfd-solid:hover{ filter:brightness(1.06); } .gfd-solid:disabled{ opacity:.5; cursor:not-allowed; }
 `;
-
-
