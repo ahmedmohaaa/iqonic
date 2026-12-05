@@ -133,17 +133,30 @@ const [sidebarOpen, setSidebarOpen] = useState(false);
     { path: '/projects/active', label: 'Active Projects', icon: PlayCircle, roles: ['ALL'] },
     { path: '/projects/closed', label: 'Closed Projects', icon: Archive, roles: ['ALL'] },
     { path: '/projects/pending', label: 'Pending Projects', icon: Clock, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR', 'PM'] },
-    { path: '/disciplines', label: 'disciplines', icon: Clock, roles: ['SECRETARY'] },
 
     {
   path: '/supervision/projects',
   label: 'Supervision Projects',
   icon: Building2,
-  departments: ['Supervision'],
-  fullAccessRoles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR'],
-    allowedUsernames: SUPERVISION_ENGINEER_USERNAMES,   // موجودة أصلاً في الملف
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ حصرية صارمة — ناصر (GM) + نسرين (AGM) + فهمي (DESIGN_MGR)
+  //     تُفحص قبل كل الاستثناءات → لا قسم ولا يوزرنيم ولا fullAccessRoles يتجاوزها
+  //     ⛔ محجوبة عن زبادي (SUP_MGR) ومهندسي الإشراف و PM والمحاسب
+  // ═══════════════════════════════════════════════════════════
+  strictRoles: ['GM', 'AGM', 'DESIGN_MGR'],
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ NEW: استثناء وحيد — سكرتيرة الإشراف ترى وتدخل الصفحة
+  //     (SECRETARY + department = 'Supervision' فقط)
+  //     سكرتيرة التصميم والإدارة مستثناتان من هذا السماح
+  // ═══════════════════════════════════════════════════════════
+  strictSecretaryDepartments: ['Supervision'],
+  // ⬇️ الأسطر القديمة محفوظة للرجوع إليها عند الحاجة (معطّلة)
+  // departments: ['Supervision'],
+  // fullAccessRoles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR'],
+  // allowedUsernames: SUPERVISION_ENGINEER_USERNAMES,
+}, 
+   { path: '/disciplines', label: 'disciplines', icon: Clock, roles: ['SECRETARY'] , departments: ['Design']},
 
-},
     { path: '/contractors', label: 'Contractors', icon: Building2, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR', 'PM', 'ACCOUNTANT', 'SECRETARY'] },
 { path: '/financials', label: 'Financials', icon: DollarSign, roles: ['GM', 'AGM', 'ACCOUNTANT'], allowManagementSecretary: true },
     { path: '/financials/report', label: 'Financial Report', icon: TrendingUp, roles: ['GM', 'AGM', 'ACCOUNTANT'] },
@@ -173,6 +186,22 @@ const [sidebarOpen, setSidebarOpen] = useState(false);
   ];
 
 const filteredMenu = menuItems.filter(item => {
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ NEW: العناصر الحصرية (strictRoles) — أدوار محددة فقط
+  //     تُفحص أولاً وتُرجع النتيجة فوراً قبل أي استثناء آخر
+  //     (القسم / اليوزرنيمات / fullAccessRoles / سكرتيرة الإدارة)
+  // ═══════════════════════════════════════════════════════════
+  if (item.strictRoles) {
+    const roleOk = item.strictRoles.includes(user?.role);
+    // ✅ NEW: استثناء السكرتارية حسب القسم (سكرتيرة الإشراف فقط)
+    const secretaryOk = Boolean(
+      item.strictSecretaryDepartments &&
+      user?.role === 'SECRETARY' &&
+      item.strictSecretaryDepartments.includes(user?.department)
+    );
+    return roleOk || secretaryOk;
+  }
+
   const isFullAccess = item.fullAccessRoles?.includes(user?.role);
   const isAllowedUsername = item.allowedUsernames?.includes(user?.username);
   // ✅ NEW: سكرتيرة الإدارة (لندا) — صلاحية خاصة للعناصر المالية
