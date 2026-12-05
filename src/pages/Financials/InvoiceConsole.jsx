@@ -94,7 +94,8 @@ export default function InvoiceConsole({ projectId }) {
   const collectPct = totalInvoiced > 0 ? Math.min(100, (totalCollected / totalInvoiced) * 100) : 0;
 
   return (
-    <div ref={wrap} className="ic-root" dir="rtl">
+    /* ✅ LTR: المحاذاة الإنجليزية — كل الخصائص المنطقية تنقلب تلقائياً */
+    <div ref={wrap} className="ic-root" dir="ltr" lang="en">
       <style>{CSS}</style>
       <div className="ic-ambient" aria-hidden />
 
@@ -377,18 +378,23 @@ const CSS = `
   --muted:#697585; --amber:#b9791a; --emerald:#15805a; --rose:#c0392b;
   --sky:#2563a8; --slate:#5b6675;
   position:relative; min-height:60vh; padding:30px clamp(16px,4vw,42px) 64px;
-  color:var(--ink); font-family:'IBM Plex Sans Arabic',sans-serif;
+  color:var(--ink);
+  /* ✅ LTR: الخط اللاتيني أولاً + محاذاة يسار صريحة */
+  font-family:'Space Grotesk','IBM Plex Sans Arabic',sans-serif;
+  direction:ltr; text-align:left;
   background:var(--paper);
 }
 .ic-ambient{ position:absolute; inset:0; pointer-events:none;
+  /* ✅ LTR: مواضع التدرجات معكوسة لتوافق الاتجاه الإنجليزي */
   background:
-    radial-gradient(46% 38% at 96% -6%, rgba(37,99,168,.07), transparent 60%),
-    radial-gradient(40% 34% at -4% 104%, rgba(185,121,26,.06), transparent 60%),
+    radial-gradient(46% 38% at 4% -6%, rgba(37,99,168,.07), transparent 60%),
+    radial-gradient(40% 34% at 104% 104%, rgba(185,121,26,.06), transparent 60%),
     radial-gradient(rgba(19,26,34,.05) 1px, transparent 1px);
   background-size:auto,auto,22px 22px;
 }
 .ic-root > *{ position:relative; }
-.ic-num{ font-family:'Space Grotesk',sans-serif; font-variant-numeric:tabular-nums; font-weight:700; }
+/* ✅ LTR: الأرقام دائماً LTR حتى داخل نص عربي */
+.ic-num{ font-family:'Space Grotesk',sans-serif; font-variant-numeric:tabular-nums; font-weight:700; direction:ltr; unicode-bidi:isolate; }
 .ic-reveal{ opacity:0; transform:translateY(16px); transition:opacity .6s ease, transform .6s cubic-bezier(.2,.7,.2,1); transition-delay:calc(var(--i,0) * 45ms); }
 .ic-reveal.in{ opacity:1; transform:none; }
 
@@ -398,7 +404,8 @@ const CSS = `
 .ic-kicker{ font-family:'Space Grotesk'; font-size:11px; letter-spacing:.3em; color:var(--amber); font-weight:600; }
 .ic-title{ font-family:'Space Grotesk'; font-size:clamp(30px,5vw,50px); font-weight:700; line-height:1; margin:6px 0 4px; letter-spacing:-.02em; }
 .ic-sub{ color:var(--muted); font-size:13.5px; margin:0; }
-.ic-head-stat{ text-align:start; }
+/* ✅ LTR: نسبة التحصيل محاذية لليمين (نهاية الرأس) */
+.ic-head-stat{ text-align:end; }
 .ic-head-stat-l{ display:block; font-size:10px; letter-spacing:.18em; color:var(--muted); }
 .ic-head-stat-v{ font-family:'Space Grotesk'; font-size:38px; font-weight:700; line-height:.9; }
 .ic-head-stat-v i{ font-style:normal; font-size:.4em; color:var(--amber); margin-inline-start:3px; }
@@ -442,10 +449,12 @@ const CSS = `
 .ic-row.t-sky .ic-row-bar{ background:var(--sky); } .ic-row.t-emerald .ic-row-bar{ background:var(--emerald); }
 .ic-row.t-amber .ic-row-bar{ background:var(--amber); } .ic-row.t-rose .ic-row-bar{ background:var(--rose); }
 .ic-row-id{ flex:1; min-width:0; }
-.ic-row-title{ display:block; font-weight:600; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.ic-row-ms{ font-size:11px; color:var(--muted); }
-.ic-row-amt{ text-align:start; }
-.ic-row-amt-v{ font-family:'Space Grotesk'; font-size:18px; font-weight:700; }
+/* ✅ LTR: unicode-bidi:plaintext يمنع انقلاب الفواصل عند خلط عربي/إنجليزي */
+.ic-row-title{ display:block; font-weight:600; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; unicode-bidi:plaintext; }
+.ic-row-ms{ font-size:11px; color:var(--muted); unicode-bidi:plaintext; }
+/* ✅ LTR: المبلغ محاذى لليمين ولا ينكسر */
+.ic-row-amt{ text-align:end; white-space:nowrap; }
+.ic-row-amt-v{ font-family:'Space Grotesk'; font-size:18px; font-weight:700; direction:ltr; white-space:nowrap; }
 .ic-row-amt-l{ font-size:10px; color:var(--muted); margin-inline-start:3px; }
 .ic-row-prog{ width:120px; display:flex; align-items:center; gap:8px; }
 .ic-row-prog-bar{ flex:1; height:6px; background:#e6eaee; border-radius:99px; overflow:hidden; }
@@ -504,4 +513,3 @@ const CSS = `
 .ic-modal-h{ display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-weight:600; }
 .ic-modal-h button{ background:none; border:none; color:var(--muted); cursor:pointer; }
 `;
-
