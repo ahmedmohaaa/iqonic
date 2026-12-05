@@ -3,9 +3,11 @@ import { getEngineerKPIDetail } from '../../../api/services/staff';
 import {
   X, Loader2, Calendar, Briefcase, CheckCircle2, Clock, RefreshCw,
   ListChecks, CircleDot, Activity, Award, ClipboardList, History,
+  TrendingUp,
 } from 'lucide-react';
 
-function useCountUp(target, duration = 800) {
+// ✅ UPDATED: دعم الأرقام العشرية (decimals) — الافتراضي 0 فلا يتغير أي استخدام قديم
+function useCountUp(target, duration = 800, decimals = 0) {
   const [v, setV] = useState(0);
   const ref = useRef(0);
   useEffect(() => {
@@ -19,9 +21,9 @@ function useCountUp(target, duration = 800) {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [target, duration]);
-  return Math.round(v);
+  return decimals ? Number(v.toFixed(decimals)) : Math.round(v);
 }
-const Num = ({ value }) => <>{useCountUp(value)}</>;
+const Num = ({ value, decimals = 0 }) => <>{useCountUp(value, 800, decimals)}</>;
 
 const STATUS_TONE = {
   UNCHARTED: 'slate', UNDER_STUDY: 'sky', COMMENT: 'amber',
@@ -54,6 +56,16 @@ export default function EngineerDetailModal({ engineer, onClose }) {
   const activeCount = d.active_tasks_count ?? (d.active_tasks ? d.active_tasks.length : 0);
   const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
   const initials = ((d.first_name?.[0] || '') + (d.last_name?.[0] || '') || d.username?.[0] || '?').toUpperCase();
+
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ NEW: KPI Factor = عدد التاسكات ÷ عدد الأيام
+  //     الأولوية لقيمة الباك-إند، مع fallback محلي آمن
+  //     + أول تاريخ بدء (مصدر عدد الأيام: من أول مهمة → اليوم)
+  // ═══════════════════════════════════════════════════════════
+  const kpiFactor = (d.kpi_factor !== undefined && d.kpi_factor !== null)
+    ? Number(d.kpi_factor)
+    : (days > 0 ? Number((total / days).toFixed(2)) : 0);
+  const firstDate = d.first_task_date || null;
 
   const tabs = [
     { id: 'active', label: 'Active', count: activeCount, Icon: Activity },
@@ -109,6 +121,31 @@ export default function EngineerDetailModal({ engineer, onClose }) {
             <div className="skm-prog">
               <div className="skm-prog-h"><span>Completion Rate</span><span className="skm-prog-v"><Num value={rate} />%</span></div>
               <div className="skm-prog-bar"><span style={{ width: `${rate}%` }} /></div>
+            </div>
+
+            {/* ═══════════════════════════════════════════════════════
+                ✅ NEW: KPI Factor — تحت نسبة الإنجاز مباشرة
+                   المعادلة: عدد التاسكات ÷ عدد الأيام
+                   الأيام = من أول يوم بدأ فيه أول مهمة → اليوم
+                ═══════════════════════════════════════════════════════ */}
+            <div className="skm-kpi">
+              <div className="skm-kpi-left">
+                <span className="skm-kpi-ic"><TrendingUp size={17} /></span>
+                <div className="skm-kpi-txt">
+                  <span className="skm-kpi-l">KPI Factor</span>
+                  <span className="skm-kpi-formula">
+                    {total} tasks ÷ {days} days
+                  </span>
+                  <span className="skm-kpi-since">
+                    <Calendar size={9} />{' '}
+                    {firstDate ? `Since ${firstDate} → today` : 'No task started yet'}
+                  </span>
+                </div>
+              </div>
+              <div className="skm-kpi-val">
+                <Num value={kpiFactor} decimals={2} />
+                <i>tasks / day</i>
+              </div>
             </div>
 
             <div className="skm-tabs">
@@ -234,6 +271,28 @@ const CSS = `
 .skm-prog-bar span{ display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,#0284c7,#059669); position:relative; transition:width 1s cubic-bezier(.2,.7,.2,1); }
 .skm-prog-bar span::after{ content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent); transform:translateX(-100%); animation:skm-shim 2.6s ease-in-out infinite; }
 @keyframes skm-shim{ 60%,100%{ transform:translateX(240%); } }
+
+/* ═══════════════════════════════════════════════════════════
+   ✅ NEW: بلوك KPI Factor (تحت نسبة الإنجاز)
+   ═══════════════════════════════════════════════════════════ */
+.skm-kpi{ margin:14px 24px 0; display:flex; align-items:center; justify-content:space-between; gap:14px;
+  padding:14px 16px; border:1px solid rgba(161,140,242,.35); border-radius:14px;
+  background:linear-gradient(135deg, rgba(161,140,242,.12), rgba(92,198,239,.05)); }
+.skm-kpi-left{ display:flex; align-items:center; gap:11px; min-width:0; }
+.skm-kpi-ic{ width:36px; height:36px; flex:none; border-radius:11px; display:grid; place-items:center;
+  background:rgba(161,140,242,.20); color:#7c5cf0; }
+.skm-kpi-txt{ display:flex; flex-direction:column; gap:2px; min-width:0; }
+.skm-kpi-l{ font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:#7c5cf0; }
+.skm-kpi-formula{ font-family:'JetBrains Mono'; font-size:11.5px; color:#475569; font-weight:600; }
+.skm-kpi-since{ display:inline-flex; align-items:center; gap:4px; font-family:'JetBrains Mono'; font-size:9.5px; color:#94a3b8; }
+.skm-kpi-val{ font-family:'Space Grotesk'; font-size:30px; font-weight:700; color:#7c5cf0; line-height:1; flex:none; text-align:right; }
+.skm-kpi-val i{ font-style:normal; font-size:9.5px; color:#64748b; display:block; margin-top:4px;
+  font-family:'IBM Plex Sans Arabic'; font-weight:600; letter-spacing:.02em; }
+@media(max-width:520px){
+  .skm-kpi{ flex-direction:column; align-items:flex-start; }
+  .skm-kpi-val{ align-self:flex-end; }
+}
+
 .skm-tabs{ display:flex; gap:6px; padding:16px 24px 0; border-bottom:1px solid #e2e8f0; }
 .skm-tab{ display:inline-flex; align-items:center; gap:6px; padding:9px 13px; background:none; border:none; border-bottom:2px solid transparent; color:#64748b; font-family:inherit; font-size:12.5px; font-weight:600; cursor:pointer; transition:.2s; }
 .skm-tab em{ font-style:normal; font-family:'JetBrains Mono'; font-size:10px; background:rgba(255,255,255,.06); padding:1px 6px; border-radius:99px; }
@@ -261,5 +320,3 @@ const CSS = `
 .skm-badge.t-emerald{ background:rgba(63,178,134,.16); color:#059669; } .skm-badge.t-sky{ background:rgba(92,198,239,.16); color:#0284c7; }
 .skm-badge.t-amber{ background:rgba(230,171,76,.16); color:#d97706; } .skm-badge.t-rose{ background:rgba(227,112,126,.16); color:#dc2626; } .skm-badge.t-slate{ background:rgba(255,255,255,.08); color:#475569; }
 `;
-
-
