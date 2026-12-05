@@ -61,48 +61,45 @@ function usePerms(user, project) {
   const isManagementSecretary = isSec && d === 'Management';
   const designMgrs = isMgmt || isDMgr;
   const isSupMgr = r === 'SUP_MGR' || r === 'PM';
-  
-  // ✅ NEW: قائمة المهندسين المحددين الذين يرون النسب المالية فقط
-  const FINANCE_VIEW_ONLY_USERNAMES = [
-    'salah.ahmad',    // صلاح
-    'basel.shaat',    // باسل
-    'basem.taha',     // باسم
-    'israa.omran'     // إسراء
+
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ المهندسون الذين يرون بلوك OFFER/CONTRACT (الحالة + dropdowns)
+  //     لكن لا يرون ملف العقد نفسه (التحميل/العرض)
+  // ═══════════════════════════════════════════════════════════
+  const CONTRACT_BLOCK_VIEWERS = [
+    'israa.omran',   // إسراء
+    'salah.ahmad',   // صلاح
+    'basem.taha',    // باسم
+    'basel.shaat',   // باسل
   ];
-  
-  // ✅ من يرى بلوكات المالية والعقود؟
-  // - GM, AGM, ACCOUNTANT, Management Secretary: يرون كل شيء (أرقام كاملة)
-  // - DESIGN_MGR (فهمي): يرى النسب فقط
-  // - المهندسون المحددون (صلاح، باسل، باسم، إسراء): يرون النسب فقط
-  const canSeeFinanceBlock = 
-    isMgmt || 
-    isAcc || 
-    isManagementSecretary || 
-    isDMgr || 
-    FINANCE_VIEW_ONLY_USERNAMES.includes(u);
-  
-  // ✅ من يرى الأرقام الكاملة (ليس فقط النسب)؟
-  // فقط: ناصر (GM)، نسرين (AGM)، مصعب (ACCOUNTANT)، لندا (Management Secretary)
+
+  // ✅ بلوك OFFER/CONTRACT: ناصر/نسرين/مصعب/لندا + فهمي + الأربعة
+  const canSeeFinanceBlock = Boolean(
+    isMgmt || isAcc || isManagementSecretary || isDMgr ||
+    CONTRACT_BLOCK_VIEWERS.includes(u)
+  );
+
+  // ✅ الأرقام المالية الكاملة: ناصر/نسرين/مصعب/لندا فقط
   const canSeeFullNumbers = isMgmt || isAcc || isManagementSecretary;
-  
+
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ ملف العقد نفسه: ناصر/نسرين/مصعب/لندا فقط
+  //     فهمي والأربعة يرون البلوك لكن الملف مخفي عنهم
+  // ═══════════════════════════════════════════════════════════
+  const canSeeContract = isMgmt || isAcc || isManagementSecretary;
+
   return {
     canEditInfo: designMgrs || isManagementSecretary,
     canEditLifecycle: r === 'DESIGN_MGR' || r === 'AGM' || r === 'GM',
     canEditTender: r === 'AGM',
     canEditPriority: designMgrs,
-    // ✅ رؤية ملف العقد: نفس canSeeFinanceBlock + المهندسون الأربعة
-    canSeeContract: canSeeFinanceBlock || [
-      'israa.omran', 'salah.ahmad', 'basem.taha', 'basel.shaat'
-    ].includes(u),
+    canSeeContract,                       // ✅ جديد: ملف العقد فقط
     canManageOffer: isManagementSecretary || isMgmt || isAcc || isDMgr,
-    // ✅ رفع ملف العقد: ناصر + نسرين + المحاسب + سكرتيرة الإدارة فقط (بدون فهمي والمهندسين الأربعة)
     canUploadContract: isMgmt || isAcc || isManagementSecretary,
-    canSeeNumbers: canSeeFullNumbers,  // ✅ فقط المدراء والمحاسب وسكرتيرة الإدارة
+    canSeeNumbers: canSeeFullNumbers,
     canAddInvoice: isMgmt || isAcc,
-    // ✅ NEW: من يرى بلوكات المالية والعقود؟
-    canSeeFinanceBlock: canSeeFinanceBlock,
-    canSeeFullNumbers: canSeeFullNumbers,
-    /* ✅ التعديل 4: شعبان + إسراء (عدّل username إسراء حسب المسجل بالنظام) */
+    canSeeFinanceBlock,                   // ✅ البلوك كاملاً
+    canSeeFullNumbers,
     canEditIFC: ['shaaban.karam', 'israa.omran'].includes(u) || isMgmt || isDMgr,
     canManageChangeOrder:
       isMgmt || isDMgr || isSupMgr ||
@@ -112,6 +109,8 @@ function usePerms(user, project) {
     canEditStruct: user?.username === 'mohammad.mostafa',
   };
 }
+
+
 
 /* ── Live hooks ─────────────────────────────────────────── */
 function CountUp({ value, dec = 0, suffix = '' }) {
@@ -1832,6 +1831,9 @@ mask-image:radial-gradient(125% 100% at 50% 0%,#000,transparent 88%);
 .pd-select{ flex:1; border:1px solid var(--line); border-radius:8px; background:var(--surf); color:var(--paper); font-family:inherit; font-size:12px; font-weight:600; padding:5px 8px; outline:none; transition:border-color .2s; }
 .pd-select:focus{ border-color:var(--amber); }
 `;
+
+
+
 
 
 
