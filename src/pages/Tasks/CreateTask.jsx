@@ -151,10 +151,56 @@ const CreateTask = () => {
   // ✅ حالة إظهار/إخفاء حقول Design Review Project + Review Stage
   const [showOptionB, setShowOptionB] = useState(false);
 
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ FIX: مخزون مستقل لمشاريع الإشراف النشطة
+  //     مهام الإشراف لا تحتاج Internal Design Review إطلاقاً
+  //     القائمة تُجلب مباشرة ولا تعتمد على form-options وحده
+  // ═══════════════════════════════════════════════════════════
+  const [supervisionPool, setSupervisionPool] = useState([]);
+  const [supervisionPoolLoading, setSupervisionPoolLoading] = useState(false);
+
   useEffect(() => {
     getGlobalFilterProjects({ scope: 'SUPERVISION', internal_review: 'true', is_active: 'true' })
       .then((res) => setSupervisionReviewProjects(res?.data?.results || res?.data || []))
       .catch(() => setSupervisionReviewProjects([]));
+  }, []);
+
+  // ✅ FIX: جلب كل مشاريع الإشراف + المشتركة النشطة (كل الصفحات)
+  useEffect(() => {
+    let cancelled = false;
+    setSupervisionPoolLoading(true);
+
+    const run = async () => {
+      let all = [];
+      let page = 1;
+      let hasNext = true;
+      try {
+        while (hasNext && page <= 25) {
+          const res = await getGlobalFilterProjects({
+            scope: 'SUPERVISION,BOTH',
+            is_active: 'true',
+            page,
+            page_size: 100,
+          });
+          const d = res?.data;
+          if (Array.isArray(d)) {
+            all = all.concat(d);
+            break;
+          }
+          all = all.concat(d?.results || []);
+          hasNext = Boolean(d?.next);
+          page += 1;
+        }
+        if (!cancelled) setSupervisionPool(all);
+      } catch {
+        if (!cancelled) setSupervisionPool([]);
+      } finally {
+        if (!cancelled) setSupervisionPoolLoading(false);
+      }
+    };
+
+    run();
+    return () => { cancelled = true; };
   }, []);
 
   const taskType = watch('task_type');
@@ -198,13 +244,43 @@ const CreateTask = () => {
 
   const projectOptions = isCO ? changeOrders : typedProjects;
 
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ FIX: دمج كل مصادر مشاريع الإشراف (form-options + الجلب
+  //     المستقل + المشاريع الأساسية) — لا تُفرَغ القائمة أبداً
+  // ═══════════════════════════════════════════════════════════
+  const supervisionProjectOptions = useMemo(() => {
+    const map = new Map();
+    const add = (p) => {
+      if (!p || p.id == null) return;
+      const key = String(p.id);
+      map.set(key, { ...(map.get(key) || {}), ...p });
+    };
+
+    (typedProjects || []).forEach(add);
+    (supervisionPool || []).forEach(add);
+    (baseProjects || [])
+      .filter((p) => ['SUPERVISION', 'BOTH'].includes(p.scope))
+      .forEach(add);
+
+    return [...map.values()]
+      .filter((p) => p.is_active !== false)
+      .filter((p) => !p.scope || ['SUPERVISION', 'BOTH'].includes(p.scope))
+      .sort((a, b) =>
+        String(a.project_no || '').localeCompare(String(b.project_no || ''), undefined, { numeric: true })
+      );
+  }, [typedProjects, supervisionPool, baseProjects]);
+
   // ✅ فلترة قوائم المشاريع بناءً على البحث + شرط الـ Internal Design Review
-  const filteredSupervisionProjects = projectOptions.filter(p =>
-    p.internal_design_review_required && (
-      p.name?.toLowerCase().includes(supervisionProjectSearch.toLowerCase()) ||
-      p.project_no?.toLowerCase().includes(supervisionProjectSearch.toLowerCase())
-    )
-  );
+  // ✅ FIX: مهام الإشراف تُعرض على أي مشروع إشراف نشط — بلا شرط المراجعة
+  const filteredSupervisionProjects = supervisionProjectOptions.filter((p) => {
+    const q = supervisionProjectSearch.trim().toLowerCase();
+    if (!q) return true;
+    return [p.name, p.project_no, p.client_name, p.location]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(q);
+  });
 
   const filteredMainProjects = projectOptions.filter(p =>
     p.name?.toLowerCase().includes(mainProjectSearch.toLowerCase()) ||
@@ -679,7 +755,7 @@ const CreateTask = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                    Design review projects *
+                    Supervision Project *
                   </label>
 
                   <div className="relative mb-1.5">
@@ -695,14 +771,14 @@ const CreateTask = () => {
 
                   <select
                     {...register('project', { required: !isMain })}
-                    disabled={optionsLoading}
+                    disabled={optionsLoading && supervisionProjectOptions.length === 0}
                     className="w-full border border-emerald-300 bg-emerald-50/30 rounded-xl p-2.5 text-sm focus:ring-2 focus:ring-emerald-300 focus:border-emerald-400 outline-none transition"
                   >
-                    <option value="">— Select Design Review Project —</option>
+                    <option value="">— Select Supervision Project —</option>
 
                     {filteredSupervisionProjects.length === 0 ? (
                       <option value="" disabled>
-                        No projects found
+                        {supervisionPoolLoading || optionsLoading ? 'Loading projects…' : 'No projects found'}
                       </option>
                     ) : (
                       filteredSupervisionProjects.map((project) => (
@@ -716,6 +792,14 @@ const CreateTask = () => {
                   {errors.project && (
                     <span className="text-rose-500 text-xs">Required</span>
                   )}
+
+                  {/* ✅ FIX: عدّاد المشاريع + توضيح أن المراجعة غير مطلوبة */}
+                  <p className="mt-1.5 text-emerald-700 text-xs inline-flex items-center gap-1">
+                    <Sparkles size={12} />
+                    {supervisionPoolLoading
+                      ? 'Loading supervision projects…'
+                      : `${filteredSupervisionProjects.length} of ${supervisionProjectOptions.length} active supervision / shared project(s). Design review is not required.`}
+                  </p>
                 </div>
 
                 {showAssignSelect ? (
@@ -1384,4 +1468,3 @@ const CreateTask = () => {
 };
 
 export default CreateTask;
-
