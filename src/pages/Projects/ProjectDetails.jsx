@@ -22,6 +22,14 @@ const APP_TYPE_LABELS = {
 };
 
 /* ═══════════════════════════════════════════════════════════════
+   ✅ NEW: مفتاح إظهار/إخفاء بلوك المراجعة التصميمية الداخلية
+      false = مخفي من صفحة تفاصيل المشروع (كل الكود محفوظ بالأسفل)
+      true  = يعود للظهور كما كان تماماً
+   ⚠️ لا يؤثر على صفحة Internal Design Review ولا على أي صلاحية
+   ═══════════════════════════════════════════════════════════════ */
+const SHOW_INTERNAL_DESIGN_REVIEW_BLOCK = false;
+
+/* ═══════════════════════════════════════════════════════════════
 Status map → color/label (single source of truth for the whole UI)
 ═══════════════════════════════════════════════════════════════ */
 const SM = {
@@ -485,6 +493,16 @@ const submitNote = (payload) => {
               <LifecycleRibbon
                 stages={stages}
                 canEdit={user?.username === 'mohammad.fahmy' || user?.role === 'DESIGN_MGR' || (p.scope === 'DESIGN' && user?.role === 'SECRETARY' && user?.department === 'Design')}
+                /* ✅ NEW: إنجاز يدوي لمراحل الإشراف — زبادي + Joy + الإدارة */
+                canManual={
+                  p.scope !== 'DESIGN' && (
+                    user?.username === 'ahmed.zabady' ||
+                    user?.role === 'SUP_MGR' ||
+                    ['GM', 'AGM'].includes(user?.role) ||
+                    (user?.role === 'SECRETARY' && user?.department === 'Supervision')
+                  )
+                }
+                manualStageNames={['COLLECTION', 'CLOSED']}
                 onReload={load}
                 projectId={id}
               />
@@ -528,7 +546,13 @@ const submitNote = (payload) => {
               </div>
             </Block>
 
-            {p.scope === 'SUPERVISION' && (
+            {/* ═══════════════════════════════════════════════════════════
+                ✅ UPDATED: بلوك المراجعة التصميمية الداخلية — مخفي الآن
+                   التحكم عبر SHOW_INTERNAL_DESIGN_REVIEW_BLOCK (أعلى الملف)
+                   الكود كامل محفوظ كما كتبته — لم يُحذف أي حرف
+                   لإعادة إظهاره: غيّر الثابت إلى true
+                ═══════════════════════════════════════════════════════════ */}
+            {SHOW_INTERNAL_DESIGN_REVIEW_BLOCK && p.scope === 'SUPERVISION' && (
               <Block rv tag="Design REVIEW" title=" Design Review"
                 action={p.internal_design_review_required
                   ? <span className="pd-editable">Active</span>
@@ -726,7 +750,11 @@ const submitNote = (payload) => {
                     ['Permit Date', p.permit_date],
                     ['Permit Deadline', p.permit_deadline],
                     ['Permit Status', p.permit_status],
-                    ['Contractor', p.contractor_details?.name],
+                    // ✅ NEW: عرض كل المقاولين بدل الأول فقط
+                    ['Contractors',
+                      (p.contractors_details?.length
+                        ? p.contractors_details.map(c => c.name).join(' · ')
+                        : p.contractor_details?.name)],
                   ].map(([label, value]) => (
                     <tr key={label} className="border-b border-gray-100 last:border-0">
                       <td className="py-2.5 pe-4 font-semibold text-gray-500 w-44 whitespace-nowrap">{label}</td>
@@ -799,7 +827,7 @@ function StatusRow({ label, v }) {
   );
 }
 
-function LifecycleRibbon({ stages, canEdit, onReload, projectId }) {
+function LifecycleRibbon({ stages, canEdit, onReload, projectId, canManual = false, manualStageNames = [] }) {
   const [busy, setBusy] = useState(null);
   // ✅ UPDATED: إضافة IFC للـ Short labels
   const SHORT = {
@@ -833,11 +861,33 @@ function LifecycleRibbon({ stages, canEdit, onReload, projectId }) {
     setBusy(null);
     onReload?.();
   };
+
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ NEW: إنجاز / إلغاء إنجاز يدوي لمراحل الإشراف
+  //     COLLECTION و CLOSED فقط — بدون تحقق تسلسل
+  // ═══════════════════════════════════════════════════════════
+  const manualAct = async (s, action) => {
+    setBusy(s.id);
+    try {
+      await apiClient.patch(`lifecycle/${s.id}/manual-supervision/`, { action });
+    } catch (err) {
+      alert(err?.response?.data?.detail || 'Failed to update this stage.');
+    }
+    setBusy(null);
+    onReload?.();
+  };
+
   return (
     <div>
-      {canEdit && (
+      {(canEdit || canManual) && (
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
           <span className="pd-editable">Editable</span>
+          {/* ✅ NEW: تلميح المراحل اليدوية */}
+          {canManual && manualStageNames.length > 0 && (
+            <span className="pd-readonly">
+              Manual: {manualStageNames.join(' · ')}
+            </span>
+          )}
         </div>
       )}
       <ol className="pd-lc">
@@ -845,6 +895,8 @@ function LifecycleRibbon({ stages, canEdit, onReload, projectId }) {
           const m = meta(s.status);
           const done = s.status === 'ACHIEVED' || s.status === 'APPROVED';
           const live = !done && s.sequence_order === firstPending;
+          // ✅ NEW: هل هذه مرحلة يدوية مسموحة لهذا المستخدم؟
+          const isManual = canManual && manualStageNames.includes(s.stage_name);
           return (
             <li key={s.id} className={`pd-lc-node ${done ? 'done' : ''} ${live ? 'live' : ''} t-${m.c}`}>
               {i > 0 && <span className={`pd-lc-line ${stages[i - 1].status === 'ACHIEVED' ? 'lit done' : ''}`} />}
@@ -855,11 +907,32 @@ function LifecycleRibbon({ stages, canEdit, onReload, projectId }) {
                 {s.planned_date && <span>P:{s.planned_date}</span>}
                 {s.actual_date && <span>A:{s.actual_date}</span>}
               </span>
-              {canEdit && !done && (
-                <button className="pd-mini" style={{ marginTop: 6 }}
-                  onClick={() => achieve(s)} disabled={busy === s.id}>
-                  {busy === s.id ? '…' : 'Achieve'}
-                </button>
+
+              {/* ✅ NEW: أزرار المراحل اليدوية (Achieve + Unachieve) */}
+              {isManual ? (
+                <div className="pd-lc-manual">
+                  {!done && (
+                    <button className="pd-mini" style={{ marginTop: 6 }}
+                      title="Mark this stage as achieved manually"
+                      onClick={() => manualAct(s, 'achieve')} disabled={busy === s.id}>
+                      {busy === s.id ? '…' : 'Achieve'}
+                    </button>
+                  )}
+                  {done && (
+                    <button className="pd-mini undo" style={{ marginTop: 6 }}
+                      title="Undo — revert this stage (in case of a mistaken click)"
+                      onClick={() => manualAct(s, 'unachieve')} disabled={busy === s.id}>
+                      {busy === s.id ? '…' : 'Unachieve'}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                canEdit && !done && (
+                  <button className="pd-mini" style={{ marginTop: 6 }}
+                    onClick={() => achieve(s)} disabled={busy === s.id}>
+                    {busy === s.id ? '…' : 'Achieve'}
+                  </button>
+                )
               )}
             </li>
           );
@@ -878,6 +951,8 @@ function LifecycleRibbon({ stages, canEdit, onReload, projectId }) {
           background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);
           transform:translateX(-100%); animation:lcshim 2.4s ease-in-out infinite; }
         @keyframes lcshim{ 60%,100%{ transform:translateX(220%); } }
+        /* ✅ NEW: غلاف أزرار المراحل اليدوية */
+        .pd-lc-manual{ display:flex; flex-direction:column; align-items:center; gap:4px; }
       `}</style>
     </div>
   );
@@ -1732,6 +1807,9 @@ mask-image:radial-gradient(125% 100% at 50% 0%,#000,transparent 88%);
 .pd-mini{ display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#0284c7; background:rgba(14,165,233,.1); border:1px solid rgba(14,165,233,.2); padding:4px 9px; border-radius:8px; cursor:pointer; transition:.2s; font-family:inherit; }
 .pd-mini:hover{ background:rgba(14,165,233,.2); }
 .pd-mini.rose{ color:#dc2626; background:rgba(239,68,68,.1); border-color:rgba(239,68,68,.2); }
+/* ✅ NEW: زر Unachieve — بنفس حجم Achieve بلون محايد */
+.pd-mini.undo{ color:#b45309; background:rgba(245,158,11,.12); border-color:rgba(245,158,11,.3); }
+.pd-mini.undo:hover{ background:rgba(245,158,11,.22); }
 .pd-mini:disabled{ opacity:.5; cursor:not-allowed; }
 /* Priority */
 .pd-prio-now{ display:flex; align-items:center; gap:10px; margin-bottom:12px; }
@@ -1831,12 +1909,4 @@ mask-image:radial-gradient(125% 100% at 50% 0%,#000,transparent 88%);
 .pd-select{ flex:1; border:1px solid var(--line); border-radius:8px; background:var(--surf); color:var(--paper); font-family:inherit; font-size:12px; font-weight:600; padding:5px 8px; outline:none; transition:border-color .2s; }
 .pd-select:focus{ border-color:var(--amber); }
 `;
-
-
-
-
-
-
-
-
 
