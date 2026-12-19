@@ -1,13 +1,24 @@
 import { useState, useEffect } from 'react';
-import { getContractors, getContractorProjects } from '../../api/services/contractors';
+import {
+  getContractors, getContractorProjects,
+  updateContractor, deleteContractor,   // ✅ FIX: كانا غير مستوردين → الحذف يفشل دائماً
+} from '../../api/services/contractors';
 import { useAuth } from '../../context/AuthContext';
 import { Link } from 'react-router-dom';
 import { 
   Building2, Search, Filter, Loader, Plus, 
   Phone, Mail, User, FolderOpen, Archive, 
-  Activity, AlertCircle 
+  Activity, AlertCircle, Pencil, Trash2, X, Save
 } from 'lucide-react';
 import AddContractorModal from './components/AddContractorModal';
+
+// ✅ FIX: ألوان ثابتة — Tailwind يحذف الكلاسات الديناميكية عند البناء
+const STAT_COLORS = {
+  blue:   { border: 'border-blue-500',   bg: 'bg-blue-100',   text: 'text-blue-600' },
+  green:  { border: 'border-green-500',  bg: 'bg-green-100',  text: 'text-green-600' },
+  gray:   { border: 'border-gray-500',   bg: 'bg-gray-100',   text: 'text-gray-600' },
+  purple: { border: 'border-purple-500', bg: 'bg-purple-100', text: 'text-purple-600' },
+};
 
 const ContractorsDirectory = () => {
   const { user } = useAuth();
@@ -17,6 +28,12 @@ const ContractorsDirectory = () => {
   const [filterType, setFilterType] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [stats, setStats] = useState({});
+
+  // ✅ NEW: حالات التعديل والحذف
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const canManage = ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR', 'PM', 'SECRETARY'].includes(user?.role);
 
@@ -60,11 +77,13 @@ const ContractorsDirectory = () => {
   };
 
   const filteredContractors = contractors.filter(c => {
+    // ✅ FIX: حماية من null (كانت تُسقط الصفحة بالكامل)
+    const q = searchQuery.toLowerCase();
     const matchesSearch = 
-      c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.contact_person?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.phone?.includes(searchQuery) ||
-      c.email?.toLowerCase().includes(searchQuery.toLowerCase());
+      (c.name || '').toLowerCase().includes(q) ||
+      (c.contact_person || '').toLowerCase().includes(q) ||
+      (c.phone || '').includes(searchQuery) ||
+      (c.email || '').toLowerCase().includes(q);
     
     const matchesFilter = !filterType || 
       (filterType === 'active' && stats[c.id]?.active > 0) ||
@@ -73,16 +92,41 @@ const ContractorsDirectory = () => {
     return matchesSearch && matchesFilter;
   });
 
-  const handleDelete = async (id, name) => {
-    if (window.confirm(`Are you sure you want to delete contractor "${name}"?`)) {
-      try {
-        await deleteContractor(id);
-        setContractors(contractors.filter(c => c.id !== id));
-      } catch (err) {
-        alert('Failed to delete contractor');
-      }
+  // ✅ UPDATED: يفتح مودال تأكيد بدل confirm المتصفح
+  const handleDelete = (contractor) => {
+    setDeleteError('');
+    setDeleting(contractor);
+  };
+
+  // ✅ NEW: الحذف الفعلي + عرض سبب الفشل الحقيقي من الباك-إند
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setBusy(true); setDeleteError('');
+    try {
+      await deleteContractor(deleting.id);
+      setContractors(prev => prev.filter(c => c.id !== deleting.id));
+      setStats(prev => {
+        const next = { ...prev };
+        delete next[deleting.id];
+        return next;
+      });
+      setDeleting(null);
+    } catch (err) {
+      const d = err.response?.data;
+      setDeleteError(
+        d?.detail ||
+        (typeof d === 'string' ? d : '') ||
+        (err.response?.status === 403
+          ? 'You do not have permission to delete contractors.'
+          : 'This contractor is linked to projects and cannot be deleted. Remove the link first.')
+      );
+    } finally {
+      setBusy(false);
     }
   };
+
+  // ✅ NEW: فتح مودال التعديل
+  const handleEdit = (contractor) => setEditing(contractor);
 
   return (
     <div className="space-y-6">
@@ -157,6 +201,13 @@ const ContractorsDirectory = () => {
             <option value="inactive">Without Projects</option>
           </select>
         </div>
+        {/* ✅ NEW: زر تحديث */}
+        <button
+          onClick={fetchContractors}
+          className="px-3 py-2 border-2 border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50"
+        >
+          Refresh
+        </button>
       </div>
 
       {/* Contractors Grid */}
@@ -177,7 +228,8 @@ const ContractorsDirectory = () => {
               contractor={contractor} 
               stats={stats[contractor.id] || { total: 0, active: 0, closed: 0 }}
               canManage={canManage}
-              onDelete={() => handleDelete(contractor.id, contractor.name)}
+              onDelete={() => handleDelete(contractor)}
+              onEdit={() => handleEdit(contractor)}
             />
           ))}
         </div>
@@ -190,12 +242,77 @@ const ContractorsDirectory = () => {
           onSuccess={() => { setShowAddModal(false); fetchContractors(); }}
         />
       )}
+
+      {/* ✅ NEW: Edit Modal */}
+      {editing && (
+        <EditContractorModal
+          contractor={editing}
+          onClose={() => setEditing(null)}
+          onSuccess={() => { setEditing(null); fetchContractors(); }}
+        />
+      )}
+
+      {/* ✅ NEW: Delete Confirmation Modal */}
+      {deleting && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => !busy && setDeleting(null)}>
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="p-6">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center">
+                  <Trash2 className="text-red-600" size={24} />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">Delete Contractor</h3>
+                  <p className="text-sm text-gray-500">This action cannot be undone</p>
+                </div>
+              </div>
+
+              <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4">
+                <p className="text-sm text-red-800">
+                  Are you sure you want to delete <b>{deleting.name}</b>?
+                </p>
+                {(stats[deleting.id]?.total || 0) > 0 && (
+                  <p className="text-xs text-red-700 mt-2 flex items-start gap-1">
+                    <AlertCircle size={13} className="mt-0.5 flex-shrink-0" />
+                    This contractor is linked to {stats[deleting.id].total} project(s).
+                    Deletion may be blocked by the server.
+                  </p>
+                )}
+              </div>
+
+              {deleteError && (
+                <div className="mb-4 text-sm text-red-700 bg-red-50 border border-red-300 rounded p-3 flex items-start gap-2">
+                  <AlertCircle size={15} className="mt-0.5 flex-shrink-0" />
+                  <span>{deleteError}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => setDeleting(null)}
+                  disabled={busy}
+                  className="px-4 py-2 border border-gray-300 rounded text-gray-800 bg-gray-50 hover:bg-gray-100 font-medium transition disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmDelete}
+                  disabled={busy}
+                  className="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 font-semibold transition disabled:opacity-50"
+                >
+                  {busy ? 'Deleting…' : 'Delete Contractor'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 // Contractor Card Component
-const ContractorCard = ({ contractor, stats, canManage, onDelete }) => {
+const ContractorCard = ({ contractor, stats, canManage, onDelete, onEdit }) => {
   return (
     <div className="bg-white rounded-lg shadow-sm shadow-md transition border border-gray-100 overflow-hidden">
       <div className="p-5">
@@ -246,7 +363,7 @@ const ContractorCard = ({ contractor, stats, canManage, onDelete }) => {
         </div>
       </div>
 
-      <div className="bg-gray-50 px-5 py-3 border-t flex justify-between items-center">
+      <div className="bg-gray-50 px-5 py-3 border-t flex justify-between items-center gap-2">
         <Link 
           to={`/contractors/${contractor.id}`}
           className="text-primary text-blue-800 text-sm font-semibold flex items-center"
@@ -254,27 +371,134 @@ const ContractorCard = ({ contractor, stats, canManage, onDelete }) => {
           View Details <FolderOpen size={16} className="ml-1" />
         </Link>
         {canManage && (
-          <button 
-            onClick={onDelete}
-            className="text-red-500 text-red-700 text-xs"
-          >
-            Delete
-          </button>
+          <div className="flex items-center gap-1">
+            {/* ✅ NEW: زر التعديل */}
+            <button
+              onClick={onEdit}
+              title="Edit contractor"
+              className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition"
+            >
+              <Pencil size={16} />
+            </button>
+            <button 
+              onClick={onDelete}
+              title="Delete contractor"
+              className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
         )}
       </div>
     </div>
   );
 };
 
-// Stat Card Component
-const StatCard = ({ icon, title, value, color }) => (
-  <div className={`bg-white p-5 rounded-lg shadow-sm border-l-4 border-${color}-500 flex items-center`}>
-    <div className={`p-3 bg-${color}-100 rounded-full mr-4 text-${color}-600`}>{icon}</div>
-    <div>
-      <p className="text-xs text-gray-500 uppercase">{title}</p>
-      <p className="text-2xl font-bold text-gray-800">{value}</p>
+// ✅ NEW: مودال تعديل المقاول (مستقل — لا يعتمد على AddContractorModal)
+const EditContractorModal = ({ contractor, onClose, onSuccess }) => {
+  const [form, setForm] = useState({
+    name: contractor.name || '',
+    contact_person: contractor.contact_person || '',
+    phone: contractor.phone || '',
+    email: contractor.email || '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const set = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr('');
+    try {
+      await updateContractor(contractor.id, {
+        name: form.name,
+        contact_person: form.contact_person,
+        phone: form.phone,
+        email: form.email,
+      });
+      onSuccess();
+    } catch (e2) {
+      const d = e2.response?.data;
+      setErr(
+        d?.detail ||
+        (d && typeof d === 'object' ? Object.values(d).flat().join(' ') : '') ||
+        'Failed to update contractor.'
+      );
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => !busy && onClose()}>
+      <form
+        onSubmit={submit}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-lg shadow-xl w-full max-w-md p-6 space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+            <Pencil size={18} className="text-blue-700" /> Edit Contractor
+          </h3>
+          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-700">
+            <X size={20} />
+          </button>
+        </div>
+
+        {err && (
+          <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-2 flex items-start gap-2">
+            <AlertCircle size={15} className="mt-0.5 flex-shrink-0" /> <span>{err}</span>
+          </div>
+        )}
+
+        <div>
+          <label className="block text-sm font-semibold mb-1">Contractor Name *</label>
+          <input required value={form.name} onChange={set('name')}
+            className="w-full border-2 border-gray-300 rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Contact Person</label>
+          <input value={form.contact_person} onChange={set('contact_person')}
+            className="w-full border-2 border-gray-300 rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Phone</label>
+          <input value={form.phone} onChange={set('phone')}
+            className="w-full border-2 border-gray-300 rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Email</label>
+          <input type="email" value={form.email} onChange={set('email')}
+            className="w-full border-2 border-gray-300 rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} disabled={busy}
+            className="px-4 py-2 border border-gray-300 rounded text-gray-700 bg-gray-50 hover:bg-gray-100 font-medium disabled:opacity-50">
+            Cancel
+          </button>
+          <button type="submit" disabled={busy}
+            className="px-4 py-2 bg-blue-800 text-white rounded font-semibold hover:bg-blue-900 flex items-center gap-2 disabled:opacity-50">
+            <Save size={16} /> {busy ? 'Saving…' : 'Save Changes'}
+          </button>
+        </div>
+      </form>
     </div>
-  </div>
-);
+  );
+};
+
+// Stat Card Component
+const StatCard = ({ icon, title, value, color }) => {
+  // ✅ FIX: كلاسات ثابتة بدل الديناميكية (كانت تُلغى عند بناء Tailwind)
+  const c = STAT_COLORS[color] || STAT_COLORS.blue;
+  return (
+    <div className={`bg-white p-5 rounded-lg shadow-sm border-l-4 ${c.border} flex items-center`}>
+      <div className={`p-3 ${c.bg} rounded-full mr-4 ${c.text}`}>{icon}</div>
+      <div>
+        <p className="text-xs text-gray-500 uppercase">{title}</p>
+        <p className="text-2xl font-bold text-gray-800">{value}</p>
+      </div>
+    </div>
+  );
+};
 
 export default ContractorsDirectory;
