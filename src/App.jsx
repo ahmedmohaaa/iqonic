@@ -48,7 +48,9 @@ import ReviewDirectory from './pages/InternalReview/ReviewDirectory';
 import EditTask from './pages/Tasks/EditTask';
 import MySupervisionProjects from './pages/Supervision/MySupervisionProjects';
 import DisciplineManagement from './pages/DisciplineManagement';
-
+import SupervisionFinancials from './pages/Financials/SupervisionFinancials';
+import EngineerProjectMatrix from './pages/Supervision/EngineerProjectMatrix';
+import UnifiedReports from './pages/Reports/UnifiedReports';
 function App() {
   return (
     <AuthProvider>
@@ -101,6 +103,46 @@ function App() {
                 </ProtectedRoute>
               } 
             />
+
+
+
+
+
+
+
+
+
+
+
+            {/* ✅ NEW: التقارير الموحدة — 3 تبويبات */}
+            <Route
+              path="/reports/unified"
+              element={
+                <ProtectedRoute
+                  allowedRoles={['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR', 'PM', 'ACCOUNTANT']}
+                  allowManagementSecretary={true}
+                >
+                  <UnifiedReports />
+                </ProtectedRoute>
+              }
+            />
+
+
+            
+            {/* ✅ NEW: مصفوفة المهندس ↔ المشاريع — زبادي + الإدارة */}
+            <Route
+              path="/supervision/engineer-matrix"
+              element={
+                <ProtectedRoute
+                  allowedRoles={['GM', 'AGM']}
+                  allowedUsernames={['ahmed.zabady']}
+                >
+                  <EngineerProjectMatrix />
+                </ProtectedRoute>
+              }
+            />
+
+
             <Route 
               path="/financials/report" 
               element={
@@ -122,8 +164,15 @@ function App() {
                 <InvoiceConsole />
               </ProtectedRoute>
             } />
-            
-            {/* ═══ Client Directory ═══ */}
+            {/* ✅ NEW: صفحة مالية الإشراف — مصعب (يكتب) + زبادي (يقرأ) */}
+            <Route
+              path="/supervision/financials"
+              element={
+                <ProtectedRoute allowedUsernames={['mohammad.mishab', 'ahmed.zabady']}>
+                  <SupervisionFinancials />
+                </ProtectedRoute>
+              }
+            />            {/* ═══ Client Directory ═══ */}
             <Route 
               path="/client-directory" 
               element={
