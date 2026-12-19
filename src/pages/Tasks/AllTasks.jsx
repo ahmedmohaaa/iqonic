@@ -6,9 +6,36 @@ import { Link } from 'react-router-dom';
 import { 
   ListTodo, Search, Filter, Loader, Plus, 
   AlertCircle, CheckCircle, Clock, PauseCircle,
-  User, Calendar, Flag, GitBranch
+  User, Calendar, Flag, GitBranch, HardHat
 } from 'lucide-react';
 // import PriorityDragDrop from './components/PriorityDragDrop'; // مفعل إذا احتجته
+
+/* ═══════════════════════════════════════════════════════════
+   ✅ NEW: قارئ مهام الإشراف فقط
+     	zبادي (ahmed.zabady) + مديرو الإشراف (SUP_MGR)
+     	يرى مهام مشاريع SUPERVISION + BOTH فقط
+     	↳ لإضافة PM: أضف 'PM' إلى SUPERVISION_ONLY_ROLES
+     	↳ لإلغاء القيد عن المديرين: احذف 'SUP_MGR' من القائمة
+   ═══════════════════════════════════════════════════════════ */
+const SUPERVISION_ONLY_USERNAMES = ['ahmed.zabady'];
+const SUPERVISION_ONLY_ROLES = ['SUP_MGR'];
+const SUPERVISION_SCOPES = ['SUPERVISION', 'BOTH'];
+
+/** يجلب كل صفحات المهام (للفلترة المحلية الدقيقة مع ترقيم صحيح) */
+const fetchAllTaskPages = async (baseParams) => {
+  let all = [];
+  let page = 1;
+  let hasNext = true;
+  while (hasNext && page <= 25) {           // سقف أمان: 2500 مهمة
+    const res = await getAllTasks({ ...baseParams, page, page_size: 100 });
+    const data = res?.data;
+    if (Array.isArray(data)) { all = all.concat(data); break; }
+    all = all.concat(data?.results || []);
+    hasNext = Boolean(data?.next);
+    page += 1;
+  }
+  return all;
+};
 
 const AllTasks = () => {
   const { user } = useAuth();
@@ -30,6 +57,11 @@ const AllTasks = () => {
 
   const canManage = !!user;
 
+  // ✅ NEW: هل هذا المستخدم مقيّد بمهام الإشراف؟
+  const isSupervisionOnlyViewer =
+    SUPERVISION_ONLY_USERNAMES.includes(user?.username) ||
+    SUPERVISION_ONLY_ROLES.includes(user?.role);
+
   useEffect(() => {
     fetchTasks();
   }, [filters, currentPage]);
@@ -37,17 +69,37 @@ const AllTasks = () => {
   const fetchTasks = async () => {
     setLoading(true);
     try {
-      const params = { page: currentPage, page_size: 20 };
-      
-      if (filters.search) params.search = filters.search;
-      if (filters.project) params.project = filters.project;
-      if (filters.assigned_to) params.assigned_to = filters.assigned_to;
-      if (filters.status) params.status = filters.status;
-      if (filters.priority) params.priority = filters.priority;
-      if (filters.stage) params.stage = filters.stage;
-      if (filters.is_on_hold) params.is_on_hold = filters.is_on_hold;
-      if (filters.department) params.department = filters.department;
-      
+      // ✅ نفس الفلاتر الأصلية حرفياً — بدون page/page_size
+      const baseParams = {};
+      if (filters.search) baseParams.search = filters.search;
+      if (filters.project) baseParams.project = filters.project;
+      if (filters.assigned_to) baseParams.assigned_to = filters.assigned_to;
+      if (filters.status) baseParams.status = filters.status;
+      if (filters.priority) baseParams.priority = filters.priority;
+      if (filters.stage) baseParams.stage = filters.stage;
+      if (filters.is_on_hold) baseParams.is_on_hold = filters.is_on_hold;
+      if (filters.department) baseParams.department = filters.department;
+
+      // ═══════════════════════════════════════════════════════
+      //  ✅ NEW: مسار زبادي — فلترة محلية + ترقيم محلي دقيق
+      //     (لا يعتمد على أي تعديل باك-إند)
+      // ═══════════════════════════════════════════════════════
+      if (isSupervisionOnlyViewer) {
+        const pool = await fetchAllTaskPages(baseParams);
+        const filtered = pool.filter((t) => SUPERVISION_SCOPES.includes(t?.scope));
+        const start = (currentPage - 1) * 20;
+        const slice = filtered.slice(start, start + 20);
+        setTasks(slice);
+        setPagination({
+          count: filtered.length,
+          next: start + 20 < filtered.length ? 'local' : null,
+          previous: currentPage > 1 ? 'local' : null,
+        });
+        return;
+      }
+
+      // ═══ المسار الأصلي كما هو لباقي المستخدمين ═══
+      const params = { ...baseParams, page: currentPage, page_size: 20 };
       const res = await getAllTasks(params);
       setTasks(res.data.results || res.data);
       setPagination({
@@ -158,6 +210,12 @@ const AllTasks = () => {
           <p className="text-sm text-gray-500">
             {canManage ? 'Manage and monitor all tasks across projects' : 'View all tasks'}
           </p>
+          {/* ✅ NEW: توضيح القيد لمستخدمي الإشراف */}
+          {isSupervisionOnlyViewer && (
+            <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+              <HardHat size={12} /> Supervision projects only (Supervision + Shared)
+            </p>
+          )}
         </div>
         <div className="flex items-center space-x-3">
           <div className="bg-gray-100 px-4 py-2 rounded-lg">
@@ -506,6 +564,3 @@ const AllTasks = () => {
 };
 
 export default AllTasks;
-
-
-
