@@ -8,7 +8,7 @@ import {
 } from '../../api/services/contractors';
 import {
   Building2, HardHat, Lock, Plus, UserPlus, Check,
-  AlertTriangle, Calendar, Ruler, FileSignature, Search
+  AlertTriangle, Calendar, Ruler, FileSignature, Search, X
 } from 'lucide-react';
 
 // ✅ NEW: استيراد المكونات الجديدة
@@ -112,14 +112,40 @@ export default function CreateProject() {
     setShowDisciplineModal(false);
   };
 
-  // ✅ ترتيب المقاولين: المتطابقون مع البحث يظهر أولاً (Smart Sort)
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ FIX: فلترة حقيقية للمقاولين (إخفاء غير المطابقين)
+  //     + بحث بالاسم / الشخص المسؤول / الهاتف / الإيميل
+  //     + حماية من null (كانت تسبب انهيار القائمة بالكامل)
+  // ═══════════════════════════════════════════════════════════
   const sortedContractors = useMemo(() => {
-    if (!contractorSearch) return contractors;
-    const lowerSearch = contractorSearch.toLowerCase();
-    const matched = contractors.filter(c => c.name.toLowerCase().includes(lowerSearch));
-    const unmatched = contractors.filter(c => !c.name.toLowerCase().includes(lowerSearch));
-    return [...matched, ...unmatched];
+    const q = contractorSearch.trim().toLowerCase();
+    if (!q) return contractors;
+    return contractors.filter((c) => {
+      const haystack = [c?.name, c?.contact_person, c?.phone, c?.email]
+        .filter(Boolean).join(' ').toLowerCase();
+      return haystack.includes(q);
+    });
   }, [contractors, contractorSearch]);
+
+  // ✅ NEW: المقاولون المختارون (يظهرون كشرائح حتى لو خارج نتائج البحث)
+  const selectedContractors = useMemo(
+    () => contractors.filter((c) => f.contractors.includes(String(c.id))),
+    [contractors, f.contractors]
+  );
+
+  // ✅ NEW: تبديل اختيار مقاول — يمنع التكرار ويحفظ الاختيارات المتعددة
+  const toggleContractor = (id) => {
+    const idStr = String(id);
+    setF((p) => {
+      const exists = p.contractors.includes(idStr);
+      return {
+        ...p,
+        contractors: exists
+          ? p.contractors.filter((x) => x !== idStr)
+          : [...p.contractors, idStr],
+      };
+    });
+  };
 
   // ═══════════════════════════════════════════════════════════
   //  ✅ FIX: فلترة حقيقية للعملاء (إخفاء غير المطابقين)
@@ -159,6 +185,14 @@ export default function CreateProject() {
         contractorIds.push(String(co.data.id));
       }
 
+      // ═══════════════════════════════════════════════════════
+      //  ✅ FIX: تحويل كل الـ IDs إلى أرقام + إزالة التكرار
+      //     (كانت تُرسل نصوصاً "5","7" — بعض الـ serializers ترفضها)
+      // ═══════════════════════════════════════════════════════
+      const numericContractorIds = [...new Set(
+        contractorIds.map((x) => Number(x)).filter((n) => Number.isFinite(n) && n > 0)
+      )];
+
       const payload = {
         name: f.name, project_no: f.project_no, scope,
         client: Number(f.client), location: f.location,
@@ -187,7 +221,11 @@ export default function CreateProject() {
         // ✅ NEW: إرسال اختيارات الـ Stages والـ Disciplines
         stage_disciplines: stageDisciplines,
         // ✅ المقاول لمشاريع الإشراف فقط
-        ...(showSup && contractorIds.length > 0 && { contractors: contractorIds }),
+        // ✅ FIX: نُرسل contractors (الكل) + contractor (الأول للتوافق مع الـ FK)
+        ...(showSup && numericContractorIds.length > 0 && {
+          contractors: numericContractorIds,
+          contractor: numericContractorIds[0],
+        }),
         ...(showSup && {
           design_company: f.design_company || null,
           commencement_status: f.commencement_status,
@@ -405,12 +443,48 @@ export default function CreateProject() {
                       <Search size={16} className="cp-search-icon" />
                       <input 
                         type="text" 
-                        placeholder="Search contractors..." 
+                        placeholder="Search contractors by name, contact, phone or email..." 
                         value={contractorSearch}
                         onChange={(e) => setContractorSearch(e.target.value)}
                         className="cp-search-input"
                       />
+                      {/* ✅ NEW: زر مسح البحث */}
+                      {contractorSearch && (
+                        <button type="button" className="cp-search-clear"
+                          onClick={() => setContractorSearch('')} title="Clear search">
+                          <X size={14} />
+                        </button>
+                      )}
                     </div>
+
+                    {/* ✅ NEW: عدّاد المختارين + مسح الكل */}
+                    <div className="cp-selected-bar">
+                      <span className="cp-selected-count">
+                        {f.contractors.length} contractor{f.contractors.length !== 1 ? 's' : ''} selected
+                        <em>· {sortedContractors.length} shown</em>
+                      </span>
+                      {f.contractors.length > 0 && (
+                        <button type="button" className="cp-clear-all"
+                          onClick={() => setF((p) => ({ ...p, contractors: [] }))}>
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+
+                    {/* ✅ NEW: شرائح المختارين — تبقى ظاهرة حتى لو خارج نتائج البحث */}
+                    {selectedContractors.length > 0 && (
+                      <div className="cp-chips">
+                        {selectedContractors.map((c) => (
+                          <span key={c.id} className="cp-chip">
+                            {c.name || `#${c.id}`}
+                            <button type="button" onClick={() => toggleContractor(c.id)} title="Remove">
+                              <X size={11} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
                     <div className="cp-checkbox-list">
                       {sortedContractors.map((c) => {
                         const idStr = String(c.id);
@@ -420,20 +494,16 @@ export default function CreateProject() {
                             <input 
                               type="checkbox" 
                               checked={isChecked}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setF(p => ({ ...p, contractors: [...p.contractors, idStr] }));
-                                } else {
-                                  setF(p => ({ ...p, contractors: p.contractors.filter(cid => cid !== idStr) }));
-                                }
-                              }}
+                              onChange={() => toggleContractor(c.id)}
                             />
-                            <span>{c.name}</span>
+                            <span>{c.name || `#${c.id}`}</span>
                           </label>
                         );
                       })}
                       {sortedContractors.length === 0 && (
-                        <p className="cp-no-results">No contractors found.</p>
+                        <p className="cp-no-results">
+                          {contractorSearch ? 'No contractors match your search.' : 'No contractors found.'}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -701,6 +771,46 @@ export const CSS = `@import url('https://fonts.googleapis.com/css2?family=Space+
   font-size: 13px;
   padding: 20px 0;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   ✅ NEW: زر مسح البحث + عدّاد المختارين + شرائح المقاولين
+   ═══════════════════════════════════════════════════════════ */
+.cp-search-clear{
+  position:absolute; right:10px; display:grid; place-items:center;
+  width:24px; height:24px; border:none; border-radius:6px;
+  background:#f1f5f9; color:#64748b; cursor:pointer; transition:.2s;
+}
+.cp-search-clear:hover{ background:#fee2e2; color:#dc2626; }
+
+.cp-selected-bar{
+  display:flex; align-items:center; justify-content:space-between;
+  gap:10px; flex-wrap:wrap;
+}
+.cp-selected-count{
+  font-size:12.5px; font-weight:700; color:#92400e;
+  background:#fef3c7; border:1px solid #fcd34d;
+  padding:4px 11px; border-radius:99px;
+}
+.cp-selected-count em{ font-style:normal; font-weight:500; color:#a16207; margin-inline-start:6px; }
+.cp-clear-all{
+  border:1px solid #fecaca; background:#fff; color:#dc2626;
+  font-family:inherit; font-size:11.5px; font-weight:600;
+  padding:4px 11px; border-radius:8px; cursor:pointer; transition:.2s;
+}
+.cp-clear-all:hover{ background:#fee2e2; }
+
+.cp-chips{ display:flex; flex-wrap:wrap; gap:7px; }
+.cp-chip{
+  display:inline-flex; align-items:center; gap:6px;
+  background:#fff; border:1px solid #d97706; color:#92400e;
+  font-size:12px; font-weight:600; padding:4px 6px 4px 11px; border-radius:99px;
+}
+.cp-chip button{
+  display:grid; place-items:center; width:17px; height:17px;
+  border:none; border-radius:50%; background:#fef3c7; color:#92400e;
+  cursor:pointer; transition:.2s;
+}
+.cp-chip button:hover{ background:#dc2626; color:#fff; }
 
 .cp-foot{ display:flex; justify-content:flex-end; gap:12px; }
 .cp-ghost{ border:1px solid #cbd5e1; background:#ffffff; color:#334155; border-radius:11px;
