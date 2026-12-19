@@ -27,3 +27,10 @@ export const getPaymentSchedules   = (projectId) => apiClient.get(`projects/${pr
 export const createPaymentSchedule = (projectId, data) => apiClient.post(`projects/${projectId}/payment-schedules/`, data);
 export const updatePaymentSchedule = (id, data) => apiClient.patch(`payment-schedules/${id}/update/`, data);
 export const deletePaymentSchedule = (id) => apiClient.delete(`payment-schedules/${id}/delete/`);
+
+// ═══════════════════════════════════════════════════════════
+//  ✅ NEW: تعديل / حذف فاتورة إشراف شهرية
+// ═══════════════════════════════════════════════════════════
+
+export const deleteSupervisionInvoice = (id) =>
+  apiClient.delete(`supervision-invoices/${id}/delete/`);
