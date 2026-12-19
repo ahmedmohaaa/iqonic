@@ -228,8 +228,6 @@ const [sidebarOpen, setSidebarOpen] = useState(false);
   //     ⚠️ All Tasks تبقى ظاهرة لهم (لم تُطلب حجبه)
   //     hideExemptRoles: سكرتيرة الإشراف مستثناة (احتفظ بصلاحيتها)
   // ═══════════════════════════════════════════════════════════
-  hideDepartments: ['Supervision'],
-  hideUsernames: SUPERVISION_ENGINEER_USERNAMES,
   hideExemptRoles: ['SECRETARY'],
 },
     { path: '/tasks/all', label: 'All Tasks', icon: ListTodo, roles: ['ALL'] },
