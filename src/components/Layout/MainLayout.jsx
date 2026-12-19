@@ -5,7 +5,7 @@ import {
   DollarSign, Users, FileText, Bell, Search, LogOut,
   ShellIcon, Building2, MessageSquare, Printer,
   PlayCircle, Archive, Clock, TrendingUp, UserX,
-  User, ListTodo, Shield, BarChart3, Loader2,HardHat,Menu,FolderOpen
+  User, ListTodo, Shield, BarChart3, Loader2,HardHat,Menu,FolderOpen,Calendar
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { getGlobalSearch } from '../../api/services/dashboard';
@@ -128,13 +128,46 @@ const [sidebarOpen, setSidebarOpen] = useState(false);
   departments: ['Design'],
   fullAccessRoles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR'],
     allowedUsernames: DESIGN_TASK_ASSIGNEE_USERNAMES,
-
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ NEW: حجب صارم عن قسم الإشراف (زبادي + كل مهندسي الإشراف)
+  //     يتجاوز fullAccessRoles التي تضم SUP_MGR
+  //     hideExemptRoles: سكرتيرة الإشراف مستثناة (احتفظ بصلاحيتها)
+  //     ↳ لو تريد حجبها عنها أيضاً: احذف سطر hideExemptRoles
+  // ═══════════════════════════════════════════════════════════
+  hideDepartments: ['Supervision'],
+  hideUsernames: SUPERVISION_ENGINEER_USERNAMES,
+  hideExemptRoles: ['SECRETARY'],
 },
     { path: '/projects/active', label: 'Active Projects', icon: PlayCircle, roles: ['ALL'] },
     { path: '/projects/closed', label: 'Closed Projects', icon: Archive, roles: ['ALL'] },
     { path: '/projects/pending', label: 'Pending Projects', icon: Clock, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR', 'PM'] },
-
     {
+      path: '/supervision/financials',
+      label: 'Supervision Financials',
+      icon: Calendar,
+      // ✅ حصرية بالـ username — مطابقة لـ CanAccessSupervisionFinance في الباك-إند
+      allowedUsernames: ['mohammad.mishab', 'ahmed.zabady'],
+    },
+
+
+
+        {
+      path: '/supervision/engineer-matrix',
+      label: 'Engineer ↔ Projects',
+      icon: Users,
+      roles: ['GM', 'AGM'],
+      allowedUsernames: ['ahmed.zabady'],
+    },
+
+
+        {
+      path: '/reports/unified',
+      label: 'Unified Reports',
+      icon: BarChart3,
+      roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR', 'PM', 'ACCOUNTANT'],
+      allowManagementSecretary: true,
+    },
+   /* {
   path: '/supervision/projects',
   label: 'Supervision Projects',
   icon: Building2,
@@ -154,7 +187,7 @@ const [sidebarOpen, setSidebarOpen] = useState(false);
   // departments: ['Supervision'],
   // fullAccessRoles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR'],
   // allowedUsernames: SUPERVISION_ENGINEER_USERNAMES,
-}, 
+}, */
    { path: '/disciplines', label: 'disciplines', icon: Clock, roles: ['SECRETARY'] , departments: ['Design']},
 
     { path: '/contractors', label: 'Contractors', icon: Building2, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR', 'PM', 'ACCOUNTANT', 'SECRETARY'] },
@@ -172,18 +205,40 @@ const [sidebarOpen, setSidebarOpen] = useState(false);
   departments: ['Supervision'], // ✅ الحل: إضافة قيد القسم لمنع ظهورها لمهندسي التصميم
   fullAccessRoles: ['PM'], 
   allowedUsernames: SUPERVISION_ENGINEER_USERNAMES, 
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ NEW: حجب صارم عن قسم الإشراف (زبادي + كل مهندسي الإشراف)
+  //     يتجاوز allowedUsernames التي تضم ahmed.zabady
+  //     hideExemptRoles: سكرتيرة الإشراف مستثناة (احتفظ بصلاحيتها)
+  // ═══════════════════════════════════════════════════════════
+  hideDepartments: ['Supervision'],
+  hideUsernames: SUPERVISION_ENGINEER_USERNAMES,
+  hideExemptRoles: ['SECRETARY'],
 },
     { path: '/review-directory', label: 'Internal Design Review', icon: ShellIcon, roles: [ 'SUP_MGR', 'PM', 'DESIGN_MGR', 'ENGINEER', 'SENIOR_ENG'],  allowedUsernames: SUPERVISION_ENGINEER_USERNAMES,  departments: ['Supervision']},
     { path: '/chat', label: 'Messages', icon: MessageSquare, roles: 'ALL' },
     { path: '/profile', label: 'Profile', icon: User, roles: ['ALL'] },
-    { path: '/tasks', label: 'My Tasks', icon: CheckSquare, roles: ['ALL'] },
+    {
+  path: '/tasks',
+  label: 'My Tasks',
+  icon: CheckSquare,
+  roles: ['ALL'],
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ NEW: حجب صارم عن قسم الإشراف (زبادي + كل مهندسي الإشراف)
+  //     يتجاوز roles: ['ALL']
+  //     ⚠️ All Tasks تبقى ظاهرة لهم (لم تُطلب حجبه)
+  //     hideExemptRoles: سكرتيرة الإشراف مستثناة (احتفظ بصلاحيتها)
+  // ═══════════════════════════════════════════════════════════
+  hideDepartments: ['Supervision'],
+  hideUsernames: SUPERVISION_ENGINEER_USERNAMES,
+  hideExemptRoles: ['SECRETARY'],
+},
     { path: '/tasks/all', label: 'All Tasks', icon: ListTodo, roles: ['ALL'] },
     { path: '/admin/staff', label: 'Staff Management', icon: Users, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR', 'PM'] },
     { path: '/admin/reports', label: 'Reports & Analytics', icon: BarChart3, roles: ['GM', 'AGM'] },
     { path: '/supervision/external-logs', label: 'External Logs', icon: FileText, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR'] },
-    { path: '/reports', label: 'Reports', icon: BarChart3, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR'] },
-    { path: '/reports/export', label: 'Export Reports', icon: Printer, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR'] },
-  ];
+  //   { path: '/reports', label: 'Reports', icon: BarChart3, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR'] },
+  //   { path: '/reports/export', label: 'Export Reports', icon: Printer, roles: ['GM', 'AGM', 'DESIGN_MGR', 'SUP_MGR'] },
+   ];
 
 const filteredMenu = menuItems.filter(item => {
   // ═══════════════════════════════════════════════════════════
@@ -200,6 +255,19 @@ const filteredMenu = menuItems.filter(item => {
       item.strictSecretaryDepartments.includes(user?.department)
     );
     return roleOk || secretaryOk;
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  //  ✅ NEW: الحجب الصارم (hideDepartments / hideUsernames)
+  //     يُفحص قبل كل استثناءات الظهور → لا fullAccessRoles
+  //     ولا allowedUsernames ولا roles:['ALL'] تتجاوزه
+  //     hideExemptRoles: أدوار مستثناة من الحجب (اختيارية)
+  // ═══════════════════════════════════════════════════════════
+  const hideByDept = item.hideDepartments?.includes(user?.department);
+  const hideByUsername = item.hideUsernames?.includes(user?.username);
+  if (hideByDept || hideByUsername) {
+    const exempt = item.hideExemptRoles?.includes(user?.role);
+    if (!exempt) return false;
   }
 
   const isFullAccess = item.fullAccessRoles?.includes(user?.role);
