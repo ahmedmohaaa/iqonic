@@ -18,21 +18,21 @@ const ReviewDirectory = () => {
   }, []);
 
   return (
-    <div className="rvd">
+    <div className="rvd" dir="ltr" lang="en">
       <style>{DIR_CSS}</style>
 
       <header className="rvd-head">
         <ClipboardCheck size={26} />
         <div>
-          <h1>دليل المراجعة التصميمية الداخلية</h1>
-          <p>كل مشاريع الإشراف التي تم تفعيل المراجعة الداخلية عليها.</p>
+          <h1>Internal Design Review Directory</h1>
+          <p>All supervision projects with internal design review activated.</p>
         </div>
       </header>
 
       {loading ? (
-        <p className="rvd-empty">جارٍ التحميل…</p>
+        <p className="rvd-empty">Loading…</p>
       ) : projects.length === 0 ? (
-        <p className="rvd-empty">لا توجد مشاريع مراجعة حاليًا.</p>
+        <p className="rvd-empty">No review projects at the moment.</p>
       ) : (
         <div className="rvd-grid">
           {projects.map((p) => {
@@ -45,11 +45,11 @@ const ReviewDirectory = () => {
                 </div>
                 <div className="rvd-prog"><span style={{ width: `${prog.percentage}%` }} /></div>
                 <div className="rvd-card-foot">
-                  <span>{prog.approved}/{prog.total} معتمَدة</span>
+                  <span>{prog.approved}/{prog.total} approved</span>
                   {prog.all_approved ? <CheckCircle2 size={15} className="ok" /> : <Eye size={15} />}
                 </div>
                 <Link to={`/projects/${p.id}`} className="rvd-details">
-                  تفاصيل المشروع <ArrowRight size={14} />
+                  Project Details <ArrowRight size={14} />
                 </Link>
               </div>
             );
@@ -61,7 +61,7 @@ const ReviewDirectory = () => {
 };
 
 const DIR_CSS = `
-.rvd{ padding:26px clamp(14px,3vw,40px); font-family:'IBM Plex Sans Arabic',sans-serif; color:#0f172a; }
+.rvd{ padding:26px clamp(14px,3vw,40px); font-family:'Space Grotesk','Segoe UI',system-ui,-apple-system,sans-serif; color:#0f172a; direction:ltr; text-align:left; }
 .rvd-head{ display:flex; gap:12px; align-items:center; margin-bottom:20px; }
 .rvd-head svg{ color:#7c3aed; }
 .rvd-head h1{ font-size:22px; font-weight:700; margin:0; }
@@ -69,8 +69,8 @@ const DIR_CSS = `
 .rvd-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px; }
 .rvd-card{ background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:10px; box-shadow:0 2px 4px rgba(0,0,0,.03); transition:.2s; }
 .rvd-card:hover{ border-color:#c4b5fd; box-shadow:0 6px 14px rgba(124,58,237,.08); }
-.rvd-card-top b{ display:block; font-size:14px; }
-.rvd-card-top span{ font-size:12px; color:#64748b; }
+.rvd-card-top b{ display:block; font-size:14px; unicode-bidi:plaintext; }
+.rvd-card-top span{ font-size:12px; color:#64748b; unicode-bidi:plaintext; }
 .rvd-prog{ height:6px; background:#eef2f7; border-radius:99px; overflow:hidden; }
 .rvd-prog span{ display:block; height:100%; background:#7c3aed; border-radius:99px; transition:width .4s; }
 .rvd-card-foot{ display:flex; justify-content:space-between; align-items:center; font-size:12px; color:#475569; }
