@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { X, Loader, Layers, Tag, FileText, Link2, AlignLeft } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { X, Loader, Layers, Tag, FileText, Link2, AlignLeft, Search, Globe, AlertCircle, CheckCircle2 } from 'lucide-react';
 import apiClient from '../../api/axios';
 import { createExternalLog } from '../../api/services/admin';
 import { useAuth } from '../../context/AuthContext';
@@ -25,6 +25,10 @@ const AddExternalLogModal = ({ isOpen, onClose, onLogAdded }) => {
     description: ''
   });
 
+  // ✅ NEW: بحث داخل قائمة المشاريع + رسالة خطأ داخل النافذة
+  const [projectSearch, setProjectSearch] = useState('');
+  const [error, setError] = useState('');
+
   // ✅ فلترة الليسته حسب المستخدم:
   // التصميم (ناصر / نسرين / فهمي) → مشاريع التصميم فقط
   // الإشراف (زبادي) → مشاريع الإشراف فقط
@@ -32,6 +36,34 @@ const AddExternalLogModal = ({ isOpen, onClose, onLogAdded }) => {
   const isDesignSide = ['GM', 'AGM', 'DESIGN_MGR'].includes(user?.role);
   const allowedScopes = isDesignSide ? ['DESIGN', 'BOTH'] : ['SUPERVISION', 'BOTH'];
   const visibleProjects = projects.filter((p) => allowedScopes.includes(p.scope));
+
+  // ✅ NEW: تطبيق البحث على القائمة المتفلترة أصلاً (لا يمس صلاحية الظهور)
+  const searchedProjects = useMemo(() => {
+    const q = projectSearch.trim().toLowerCase();
+    if (!q) return visibleProjects;
+    return visibleProjects.filter((p) =>
+      [p.project_no, p.application_no, p.name, p.client_name, p.location]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [visibleProjects, projectSearch]);
+
+  // ✅ NEW: تصفير النموذج عند كل فتح (كان يحتفظ بقيم آخر عملية)
+  useEffect(() => {
+    if (!isOpen) return;
+    setFormData({
+      project: '',
+      log_type: '',
+      sub_type: 'PENDING_DOCUMENTS',
+      url: '',
+      description: ''
+    });
+    setProjectSearch('');
+    setError('');
+    setLoading(false);
+  }, [isOpen]);
 
   // جلب كل المشاريع (كل الصفحات) مرة واحدة عند فتح النافذة
   useEffect(() => {
@@ -67,17 +99,41 @@ const AddExternalLogModal = ({ isOpen, onClose, onLogAdded }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
+    setError('');
+
+    // ═══════════════════════════════════════════════════════════
+    //  ✅ UPDATED: المشروع اختياري — لا نُرسل حقلاً فارغاً أبداً
+    //     إرسال project: '' كان يسبب 400 من الباك-إند
+    // ═══════════════════════════════════════════════════════════
+    const payload = {
+      log_type: (formData.log_type || '').trim(),
+      sub_type: formData.sub_type,
+      description: (formData.description || '').trim(),
+    };
+    if (formData.project) payload.project = Number(formData.project);
+    if ((formData.url || '').trim()) payload.url = formData.url.trim();
+
     try {
-      await createExternalLog(formData);
+      await createExternalLog(payload);
       onLogAdded();
       onClose();
-    } catch (error) {
-      console.error('Failed to create external log', error);
-      alert(error.response?.data?.detail || 'Failed to add external log.');
+    } catch (err) {
+      console.error('Failed to create external log', err);
+      const data = err.response?.data;
+      let msg = data?.detail;
+      if (!msg && data && typeof data === 'object') {
+        const first = Object.values(data)[0];
+        msg = Array.isArray(first) ? String(first[0]) : (typeof first === 'string' ? first : '');
+      }
+      if (!msg) msg = 'Failed to add external log.';
+      setError(msg);
+      alert(msg);
     } finally {
       setLoading(false);
     }
   };
+
+  const selectedProject = visibleProjects.find((p) => String(p.id) === String(formData.project)) || null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50 backdrop-blur-sm">
@@ -91,14 +147,37 @@ const AddExternalLogModal = ({ isOpen, onClose, onLogAdded }) => {
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+          {/* ✅ NEW: رسالة خطأ واضحة داخل النافذة */}
+          {error && (
+            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
+              <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
+              <span className="flex-1 leading-relaxed">{error}</span>
+            </div>
+          )}
+
           {/* ✅ Project — الليسته متفلترة حسب المستخدم */}
+          {/* ✅ UPDATED: اختيار المشروع اختياري وليس إجباري */}
           <div>
             <label className={LABEL_CLS}>
               <Layers size={15} className="text-blue-600" /> Project
+              <span className="text-xs font-normal text-gray-500">(Optional)</span>
             </label>
+
+            {/* ✅ NEW: بحث سريع داخل المشاريع */}
+            <div className="relative mb-1.5">
+              <Search className="absolute left-3 top-2.5 text-gray-400" size={14} />
+              <input
+                type="text"
+                value={projectSearch}
+                onChange={(e) => setProjectSearch(e.target.value)}
+                placeholder="Search projects by number, name, client or location..."
+                disabled={projectsLoading}
+                className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs bg-gray-50 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-300 transition disabled:bg-gray-100"
+              />
+            </div>
+
             <select
-              required
               name="project"
               value={formData.project}
               onChange={handleChange}
@@ -106,14 +185,32 @@ const AddExternalLogModal = ({ isOpen, onClose, onLogAdded }) => {
               className={FIELD_CLS}
             >
               <option value="">
-                {projectsLoading ? 'Loading projects…' : '— Select Project —'}
+                {projectsLoading ? 'Loading projects…' : '— General (no project) —'}
               </option>
-              {visibleProjects.map((p) => (
+              {searchedProjects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.application_no || p.project_no} — {p.name}
                 </option>
               ))}
+              {!projectsLoading && searchedProjects.length === 0 && (
+                <option value="" disabled>
+                  {projectSearch ? 'No project matches your search' : 'No projects available'}
+                </option>
+              )}
             </select>
+
+            {/* ✅ NEW: توضيح الحالة الحالية للاختيار */}
+            {selectedProject ? (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700">
+                <CheckCircle2 size={12} />
+                Linked to {selectedProject.application_no || selectedProject.project_no} — {selectedProject.name}
+              </p>
+            ) : (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700">
+                <Globe size={12} />
+                Saved as a general record, not linked to any project.
+              </p>
+            )}
           </div>
 
           {/* Log Type */}
