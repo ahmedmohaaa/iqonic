@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Filter, Search, X } from 'lucide-react';
 
-const GlobalFilterBar = ({ onFilterChange, initialFilters = {} }) => {
+const GlobalFilterBar = ({ onFilterChange, initialFilters = {}, hideStage = false }) => {
   const [filters, setFilters] = useState({
     scope: initialFilters.scope || '',
     is_active: initialFilters.is_active || '',
@@ -118,6 +118,12 @@ const GlobalFilterBar = ({ onFilterChange, initialFilters = {} }) => {
         </div>
 
         {/* Stage */}
+        {/* ═══════════════════════════════════════════════════════════
+            ✅ UPDATED: يُخفى عند تمرير hideStage (صفحة Active Projects)
+               الكود كامل محفوظ كما هو — باقي الصفحات تعرضه تلقائياً
+               لإعادة إظهاره في Active Projects: احذف prop hideStage
+            ═══════════════════════════════════════════════════════════ */}
+        {!hideStage && (
         <div>
           <label className="block text-xs font-semibold text-gray-700 mb-1">Lifecycle Stage</label>
           <select
@@ -137,6 +143,7 @@ const GlobalFilterBar = ({ onFilterChange, initialFilters = {} }) => {
             <option value="CLOSED" className="text-gray-900 bg-white">Closed</option>
           </select>
         </div>
+        )}
 
         {/* Date Range */}
         <div>
