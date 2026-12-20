@@ -147,6 +147,7 @@ const [sidebarOpen, setSidebarOpen] = useState(false);
       icon: Calendar,
       // ✅ حصرية بالـ username — مطابقة لـ CanAccessSupervisionFinance في الباك-إند
       allowedUsernames: ['mohammad.mishab', 'ahmed.zabady'],
+      roles:['mohammad.mishab', 'ahmed.zabady'],
     },
 
 
