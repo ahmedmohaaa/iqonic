@@ -108,6 +108,13 @@ const ActiveProjects = () => {
         is_active: 'true',
         page: currentPage,
       };
+
+      // ═══════════════════════════════════════════════════════════
+      //  ✅ NEW: فلتر Lifecycle Stage محذوف من هذه الصفحة
+      //     لا نُرسل stage أبداً حتى لو بقيت قيمة قديمة في الحالة
+      // ═══════════════════════════════════════════════════════════
+      delete params.stage;
+
       const restriction = getScopeRestriction(user);
       if (restriction) params.scope = restriction;
 
@@ -240,7 +247,8 @@ const ActiveProjects = () => {
       </div>
 
       {/* Global Filter Bar */}
-      <GlobalFilterBar onFilterChange={handleFilterChange} initialFilters={filters} />
+      {/* ✅ UPDATED: hideStage — إخفاء فلتر Lifecycle Stage من هذه الصفحة فقط */}
+      <GlobalFilterBar onFilterChange={handleFilterChange} initialFilters={filters} hideStage />
 
       {/* ═══════════════════════════════════════════════════════
           ✅ NEW: تبديل سريع — All / Active / On Hold
@@ -534,4 +542,3 @@ const ActiveProjects = () => {
 };
 
 export default ActiveProjects;
-
